@@ -160,6 +160,7 @@ export async function openSocket(entry) {
 
     if (connection === "open") {
       entry.registered = true;
+      entry.conflicts = 0;
       // The socket is authoritative for the linked number: a QR session has no
       // phone on the record until this point.
       const linkedPhone = String(sock.user?.id || "").split(":")[0].split("@")[0].replace(/\D/g, "");
@@ -193,13 +194,42 @@ export async function openSocket(entry) {
         statusCode === 440 ||
         /conflict|replaced/i.test(message);
       if (conflict) {
+        entry.conflicts = (entry.conflicts || 0) + 1;
+
+        // A deploy starts the new instance while the old one still holds the
+        // same credentials, so the account is briefly claimed twice. The loser
+        // is gone within seconds — retry before declaring the session dead.
+        if (entry.conflicts <= 3) {
+          syncStatus(
+            entry,
+            "reconnecting",
+            { lastError: "Another linked device took over this WhatsApp account. Retrying." },
+            "Session conflict — retrying.",
+          );
+          logger.warn("session conflict — retrying", {
+            sessionKey: entry.sessionKey,
+            conflicts: entry.conflicts,
+          });
+          await delay(20_000);
+          if (entry.closedByUser || entry.sock) return;
+          openSocket(entry).catch((error) => {
+            stats.errors += 1;
+            syncStatus(entry, "failed", { lastError: error.message }, "Reconnect failed.");
+            logger.error("reconnect failed", { sessionKey: entry.sessionKey, error: error.message });
+          });
+          return;
+        }
+
         syncStatus(
           entry,
           "failed",
           { lastError: "Another linked device took over this WhatsApp account. Close the other session, then reconnect." },
           "Session conflict: another device took over this WhatsApp account.",
         );
-        logger.warn("session conflict — not reconnecting", { sessionKey: entry.sessionKey });
+        logger.warn("session conflict — not reconnecting", {
+          sessionKey: entry.sessionKey,
+          conflicts: entry.conflicts,
+        });
         return;
       }
 

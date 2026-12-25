@@ -138,8 +138,8 @@ export default function PairingPanel({ code, phone, expiresAt, status, busy, con
 
       {status === "connected" && (
         <p className="flex items-center gap-2 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-[12px] text-emerald-200">
-          <Check className="h-3.5 w-3.5" /> Linked{phone ? ` as ${phone}` : ""}. A confirmation message was sent to your
-          WhatsApp and the bot is now live.
+          <Check className="h-3.5 w-3.5" /> Linked{phone ? ` as ${phone}` : ""}. Your bot is now live and answers
+          supported commands.
         </p>
       )}
     </div>
