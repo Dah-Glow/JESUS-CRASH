@@ -58,7 +58,7 @@ export const adminUsers = createServerFn({ method: "GET" })
     requireAdmin(user);
     const base44 = getBase44();
     const db = svc(base44);
-    const users = asArray(await db.entities.User.list({ limit: 200 }));
+    const users = asArray(await db.entities.User.list()).slice(0, 200);
     const profiles = asArray(await db.entities.Profile.list({ limit: 200 }));
     const wallets = asArray(await db.entities.CoinWallet.list({ limit: 200 }));
     const sessions = asArray(await db.entities.WhatsAppSession.list({ limit: 500 }));
@@ -132,7 +132,7 @@ export const adminSessions = createServerFn({ method: "GET" })
     const base44 = getBase44();
     const db = svc(base44);
     const sessions = asArray(await db.entities.WhatsAppSession.list({ sort: "-created_date", limit: 200 }));
-    const users = asArray(await db.entities.User.list({ limit: 200 }));
+    const users = asArray(await db.entities.User.list()).slice(0, 200);
     const enriched = sessions.map((s) => ({
       ...s,
       owner_email: users.find((u) => u.id === s.created_by_id)?.email || "unknown",

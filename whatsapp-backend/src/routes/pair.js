@@ -10,7 +10,15 @@ const router = express.Router();
 // Phone-number pairing. Never deletes an existing session directory: valid
 // credentials are reused, and a duplicate request inside the TTL returns the
 // same code instead of opening a second socket.
-router.post("/", async (req, res) => {
+// Express 4 does not catch rejected async handlers: without this the request
+// hangs and the dashboard reports a timeout instead of the real error.
+const wrap = (fn) => (req, res) =>
+  fn(req, res).catch((error) => {
+    logger.error("pairing route error", { error: error.message });
+    if (!res.headersSent) res.status(500).json({ error: error.message || "Pairing request failed." });
+  });
+
+router.post("/", wrap(async (req, res) => {
   const { sessionKey, userId, phone, name } = req.body || {};
 
   if (!sessionKey || !userId || !phone) {
@@ -22,13 +30,22 @@ router.post("/", async (req, res) => {
     return res.status(400).json({ error: "Enter your full international number (digits only, e.g. 15551234567)." });
   }
 
-  const parsed = pn(`+${cleaned}`);
-  if (!parsed.isValid()) {
-    return res.status(400).json({
-      error: "That phone number is not valid. Use the full international format without + or spaces.",
-    });
+  // awesome-phonenumber v7 exposes `valid` (v5 and earlier used `isValid()`),
+  // so accept both and fall back to the digit check above if it ever changes.
+  let e164 = cleaned;
+  try {
+    const parsed = pn(`+${cleaned}`);
+    const valid = typeof parsed?.isValid === "function" ? parsed.isValid() : parsed?.valid === true;
+    if (!valid) {
+      return res.status(400).json({
+        error: "That phone number is not valid. Use the full international format without + or spaces.",
+      });
+    }
+    const normalized = typeof parsed?.getNumber === "function" ? parsed.getNumber("e164") : null;
+    if (normalized) e164 = String(normalized).replace("+", "");
+  } catch (error) {
+    logger.warn("phone validation skipped", { error: error.message });
   }
-  const e164 = parsed.getNumber("e164").replace("+", "");
 
   let entry = sessions.get(sessionKey);
 
@@ -70,6 +87,6 @@ router.post("/", async (req, res) => {
     });
 
   return res.status(202).json({ pending: true, code: entry.code || null, expiresAt: entry.codeExpiresAt || null });
-});
+}));
 
 export default router;

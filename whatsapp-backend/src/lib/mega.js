@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { config } from "../config.js";
 import { logger } from "./logger.js";
+import { megaConfig } from "./settings.js";
 import { ensureDir, sessionDir } from "../store.js";
 
 // Encrypted, local-first storage for session snapshots.
@@ -46,12 +47,14 @@ function manifestFor(sessionKey) {
 }
 
 async function pushToMega(id, buffer) {
-  if (!config.mega.email || !config.mega.password) return null;
+  const mega = megaConfig();
+  if (!mega.email || !mega.password) return null;
   try {
-    const { Storage } = await import("mega");
-    const storage = new Storage({ email: config.mega.email, password: config.mega.password });
-    await storage.login();
-    const folder = await storage.mkdir(config.mega.folder).catch(() => null);
+    const { Storage } = await import("megajs");
+    const storage = new Storage({ email: mega.email, password: mega.password });
+    if (typeof storage.login === "function") await storage.login();
+    else await storage.ready;
+    const folder = await storage.mkdir(mega.folder).catch(() => null);
     const file = await storage.upload({ name: `${id}.enc`, size: buffer.length }, buffer).complete;
     if (folder) await file.link?.(folder.handle);
     return file?.handle || null;

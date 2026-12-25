@@ -1,5 +1,6 @@
 import express from "express";
 import { getMenuConfig, saveMenuConfig } from "../lib/menu-store.js";
+import { publicMega, saveMegaSettings } from "../lib/settings.js";
 import { listCommands } from "../commands/registry.js";
 
 const router = express.Router();
@@ -17,6 +18,20 @@ router.post("/sync", (req, res) => {
   }
   const saved = saveMenuConfig({ menu, commands: Array.isArray(commands) ? commands : [] });
   res.json({ ok: true, syncedAt: saved.syncedAt, version: menu.version || null });
+});
+
+// Mega backup account, editable from the admin dashboard. The password is
+// write-only: it is stored on disk and never echoed back.
+router.get("/mega", (_req, res) => {
+  res.json(publicMega());
+});
+
+router.post("/mega", (req, res) => {
+  try {
+    res.json({ ok: true, mega: saveMegaSettings(req.body || {}) });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
 });
 
 export default router;

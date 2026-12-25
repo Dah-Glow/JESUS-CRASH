@@ -6,6 +6,7 @@ import { logger } from "./lib/logger.js";
 import { hasCredentials, rehydrate, sessions, setStatus, stats } from "./store.js";
 import { openSocket } from "./socket.js";
 import { loadMenuConfig } from "./lib/menu-store.js";
+import { loadSettings } from "./lib/settings.js";
 import { deleteBackup, downloadBackup, listBackups, uploadBackup } from "./lib/mega.js";
 import pairRouter from "./routes/pair.js";
 import qrRouter from "./routes/qr.js";
@@ -112,6 +113,7 @@ app.use((error, _req, res, _next) => {
 });
 
 rehydrate();
+loadSettings();
 loadMenuConfig();
 
 // Bring stored sessions back online after a restart, staggered so a fresh boot

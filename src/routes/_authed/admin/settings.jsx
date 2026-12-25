@@ -7,6 +7,7 @@ import { PageHeader, StatusPill } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import MegaBackupCard from "@/components/app/admin/MegaBackupCard";
 
 export const Route = createFileRoute("/_authed/admin/settings")({
   loader: () => adminSystem(),
@@ -81,6 +82,8 @@ function AdminSettings() {
           </div>
         ))}
       </div>
+
+      <MegaBackupCard />
 
       <div className="surface rounded-2xl p-5">
         <div className="flex items-center gap-2">
