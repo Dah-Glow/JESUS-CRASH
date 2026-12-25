@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { adjustCoins, getSettingsMap, logActivity, notify } from "@/lib/server/account.server";
+import { cached, clearCache } from "@/lib/server/cache.server";
 
 function requireAdmin(context) {
   if (context.user?.role !== "admin") {
@@ -14,7 +15,10 @@ export const adminOverview = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     requireAdmin(context);
     const svc = context.getBase44().asServiceRole;
+    return cached(`admin:overview:${context.user.id}`, () => loadOverview(svc));
+  });
 
+async function loadOverview(svc) {
     const [users, profiles, wallets, sessions, settings, logs, executions] = await Promise.all([
       svc.entities.User.list(),
       svc.entities.UserProfile.list("-created_date", 300),
@@ -53,7 +57,7 @@ export const adminOverview = createServerFn({ method: "GET" })
         executions,
       },
     };
-  });
+}
 
 export const adminAdjustCoins = createServerFn({ method: "POST" })
   .middleware([requireUser])
@@ -66,6 +70,7 @@ export const adminAdjustCoins = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     requireAdmin(context);
+    clearCache();
     const svc = context.getBase44().asServiceRole;
 
     const balance = await adjustCoins(svc, {
@@ -106,6 +111,7 @@ export const adminUpdateUser = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     requireAdmin(context);
+    clearCache();
     if (data.user_id === context.user.id) {
       throw Object.assign(new Error("You can't change your own access."), { status: 400 });
     }
@@ -156,6 +162,7 @@ export const adminSaveSettings = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     requireAdmin(context);
+    clearCache();
     const svc = context.getBase44().asServiceRole;
 
     for (const update of data.updates) {
@@ -213,6 +220,7 @@ export const adminSetPluginStatus = createServerFn({ method: "POST" })
   .validator(z.object({ plugin_id: z.string(), status: z.enum(["approved", "rejected", "pending_review"]) }))
   .handler(async ({ data, context }) => {
     requireAdmin(context);
+    clearCache();
     const svc = context.getBase44().asServiceRole;
     const updated = await svc.entities.Plugin.update(data.plugin_id, {
       status: data.status,
@@ -242,6 +250,7 @@ export const adminSaveCommand = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     requireAdmin(context);
+    clearCache();
     const svc = context.getBase44().asServiceRole;
     const { id, ...fields } = data;
     const saved = id

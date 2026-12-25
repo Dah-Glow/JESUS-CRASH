@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { ensureBotSettings, logActivity } from "@/lib/server/account.server";
+import { cached, clearCache } from "@/lib/server/cache.server";
 
 const commandInput = z.object({
   name: z.string().trim().min(1).max(32).regex(/^[a-zA-Z0-9_-]+$/, "Use letters, numbers, dashes or underscores"),
@@ -24,6 +25,10 @@ export const listCommands = createServerFn({ method: "GET" })
     const svc = db.asServiceRole;
     const user = context.user;
 
+    return cached(`commands:${user.id}`, () => loadCommands(db, svc, user));
+  });
+
+async function loadCommands(db, svc, user) {
     const settings = await ensureBotSettings(db, user.id);
     const catalog = await svc.entities.Command.list("sort_order", 100);
     const custom = await db.entities.CustomCommand.filter({ created_by_id: user.id });
@@ -42,13 +47,14 @@ export const listCommands = createServerFn({ method: "GET" })
       disabled: settings.disabled_commands || [],
       stats: { successCount, errorCount, total: successCount + errorCount },
     };
-  });
+}
 
 export const toggleCatalogCommand = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(z.object({ key: z.string(), enabled: z.boolean() }))
   .handler(async ({ data, context }) => {
     const db = context.getBase44();
+    clearCache();
     const settings = await ensureBotSettings(db, context.user.id);
     const current = new Set(settings.disabled_commands || []);
     if (data.enabled) current.delete(data.key);
@@ -67,6 +73,7 @@ export const saveCustomCommand = createServerFn({ method: "POST" })
       throw Object.assign(new Error("Only administrators can create commands."), { status: 403 });
     }
     const { id, ...fields } = data;
+    clearCache();
 
     if (fields.response_type === "text" && !fields.response_text) {
       throw Object.assign(new Error("Add the text this command should reply with."), { status: 400 });
@@ -102,12 +109,16 @@ export const saveCustomCommand = createServerFn({ method: "POST" })
 export const toggleCustomCommand = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(z.object({ id: z.string(), enabled: z.boolean() }))
-  .handler(async ({ data, context }) => context.getBase44().entities.CustomCommand.update(data.id, { enabled: data.enabled }));
+  .handler(async ({ data, context }) => {
+    clearCache();
+    return context.getBase44().entities.CustomCommand.update(data.id, { enabled: data.enabled });
+  });
 
 export const deleteCustomCommand = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data, context }) => {
+    clearCache();
     await context.getBase44().entities.CustomCommand.delete(data.id);
     return { ok: true };
   });
