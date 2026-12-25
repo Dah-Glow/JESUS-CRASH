@@ -33,7 +33,7 @@ async function makeSticker(ctx) {
 
 register({
   pattern: "s",
-  alias: ["sticker"],
+  alias: ["stiker", "stikerin"],
   category: "media",
   desc: "Convert a replied-to photo into a WebP sticker",
   run: makeSticker,
