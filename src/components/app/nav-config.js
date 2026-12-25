@@ -14,6 +14,7 @@ import {
   Smartphone,
   User,
   Users,
+  Zap,
 } from "lucide-react";
 
 export const USER_NAV = [
@@ -23,6 +24,7 @@ export const USER_NAV = [
   { label: "Commands", to: "/commands", icon: MessageSquareCode },
   { label: "Menu Editor", to: "/menu", icon: ListChecks },
   { label: "Bot Settings", to: "/settings", icon: Settings },
+  { label: "Automation", to: "/automation", icon: Zap },
   { label: "Coin Wallet", to: "/wallet", icon: CircleDollarSign },
   { label: "Rewards", to: "/rewards", icon: Gift },
   { label: "Referrals", to: "/referrals", icon: Users },

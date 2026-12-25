@@ -1,5 +1,8 @@
 import { findCommand } from "./registry.js";
 import { getMenuConfig } from "../lib/menu-store.js";
+import { getState, isTracked } from "../lib/bot-state.js";
+import { isAllowed, isOwner, isStaff } from "../lib/permissions.js";
+import { enforceBadwords } from "../lib/moderation.js";
 import { logger } from "../lib/logger.js";
 import { stats } from "../store.js";
 import { reportExecution } from "../lib/report.js";
@@ -8,6 +11,10 @@ import "./group.js";
 import "./media.js";
 import "./tools.js";
 import "./menu.js";
+import "./automation.js";
+import "./moderation.js";
+import "./access.js";
+import "./cleanup.js";
 
 const autoReplyCooldown = new Map();
 
@@ -24,15 +31,17 @@ function extractText(msg) {
   );
 }
 
-function extractQuoted(msg) {
+function extractContext(msg) {
   const message = msg.message || {};
-  const context =
+  return (
     message.extendedTextMessage?.contextInfo ||
     message.imageMessage?.contextInfo ||
     message.videoMessage?.contextInfo ||
     message.stickerMessage?.contextInfo ||
-    null;
-  return context?.quotedMessage || null;
+    message.documentMessage?.contextInfo ||
+    message.audioMessage?.contextInfo ||
+    null
+  );
 }
 
 export async function handleMessage(sock, msg, entry) {
@@ -47,8 +56,23 @@ export async function handleMessage(sock, msg, entry) {
   const pushname = msg.pushName || "User";
   const reply = (body) => sock.sendMessage(from, { text: body }, { quoted: msg });
 
-  const phoneDigits = String(entry.phone || "").replace(/\D/g, "");
-  const isOwner = Boolean(phoneDigits) && String(sender).includes(phoneDigits);
+  const state = getState(entry.sessionKey);
+  const owner = isOwner(entry, sender);
+  const staff = isStaff(entry, state, sender);
+  const context = extractContext(msg);
+
+  // Auto-read: mark it seen before anything else can fail.
+  if (state.automations.autoread) sock.readMessages([msg.key]).catch(() => {});
+
+  // Moderation runs on every group message, not only on commands.
+  if (isGroup && text) {
+    await enforceBadwords({ sock, msg, entry, from, sender, text }).catch((error) =>
+      logger.warn("badword check failed", { error: error.message }),
+    );
+  }
+
+  // Private mode: only the owner, sudo users and confirmed pairs get an answer.
+  if (!isGroup && state.automations.privateMode && !staff && !isAllowed(entry, state, sender)) return;
 
   // Auto-reply for direct messages that are not commands (once per minute per chat).
   if (!text.startsWith(prefix) && !isGroup && menu?.autoReply && menu?.welcomeMessage) {
@@ -73,9 +97,24 @@ export async function handleMessage(sock, msg, entry) {
   const catalogue = commands.find((c) => c.name === def.pattern);
   if (catalogue && catalogue.enabled === false) return;
 
-  if (def.permission === "owner" && !isOwner) {
+  if (def.permission === "owner" && !owner) {
     await reply("❌ This command is for the bot *owner only*.");
     return;
+  }
+  if (def.permission === "staff" && !staff) {
+    await reply("❌ This command is for the bot *owner* and *sudo users*.");
+    return;
+  }
+
+  // The quoted message, as a key WhatsApp can delete and as a target to act on.
+  let quotedKey = null;
+  if (context?.stanzaId) {
+    quotedKey = {
+      remoteJid: from,
+      fromMe: isTracked(entry.sessionKey, from, context.stanzaId),
+      id: context.stanzaId,
+      ...(context.participant ? { participant: context.participant } : {}),
+    };
   }
 
   const ctx = {
@@ -89,16 +128,27 @@ export async function handleMessage(sock, msg, entry) {
     args: parts,
     text: text.slice(prefix.length + name.length).trim(),
     reply,
-    quoted: extractQuoted(msg),
+    quoted: context?.quotedMessage || null,
+    quotedContext: context,
+    quotedKey,
     prefix,
     menu,
     commands,
-    isOwner,
+    state,
+    isOwner: owner,
+    isStaff: staff,
   };
 
   if (menu?.autoReact) {
     const emoji = def.react || "✅";
     sock.sendMessage(from, { react: { text: emoji, key: msg.key } }).catch(() => {});
+  }
+
+  // Auto-typing wraps the real work: composing while it runs, paused after.
+  const typing = state.automations.autotyping;
+  if (typing) {
+    sock.presenceSubscribe(from).catch(() => {});
+    sock.sendPresenceUpdate("composing", from).catch(() => {});
   }
 
   const started = Date.now();
@@ -125,5 +175,9 @@ export async function handleMessage(sock, msg, entry) {
       output: error.message,
       chatType: isGroup ? "group" : "private",
     });
+  } finally {
+    if (typing) {
+      sock.sendPresenceUpdate("paused", from).catch(() => {});
+    }
   }
 }

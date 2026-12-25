@@ -12,6 +12,7 @@ import pairRouter from "./routes/pair.js";
 import qrRouter from "./routes/qr.js";
 import sessionsRouter from "./routes/sessions.js";
 import configRouter from "./routes/config.js";
+import botRouter from "./routes/bot.js";
 
 process.umask(0o077);
 
@@ -56,6 +57,7 @@ app.use("/api/pair", pairRouter);
 app.use("/api/qr", qrRouter);
 app.use("/api/sessions", sessionsRouter);
 app.use("/api/config", configRouter);
+app.use("/api/bot", botRouter);
 
 app.get("/api/stats", (_req, res) => {
   res.json({

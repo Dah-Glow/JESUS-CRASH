@@ -1,5 +1,5 @@
 import os from "node:os";
-import { register } from "./registry.js";
+import { listCommands, register } from "./registry.js";
 import { getMenuConfig } from "../lib/menu-store.js";
 
 const SMALL_CAPS = {
@@ -80,6 +80,16 @@ function buildMenuText({ menu, commands, ctx }) {
   return text.trim();
 }
 
+// The menu lists what is actually installed and enabled — never placeholders.
+function installedCommands(commands, menu) {
+  const catalogue = new Map((commands || []).map((cmd) => [cmd.name, cmd]));
+  const hidden = menu?.hiddenCommands || [];
+  return listCommands()
+    .filter((cmd) => !hidden.includes(cmd.name))
+    .filter((cmd) => catalogue.get(cmd.name)?.enabled !== false)
+    .map((cmd) => ({ ...cmd, category: catalogue.get(cmd.name)?.category || cmd.category }));
+}
+
 register({
   pattern: "menu",
   alias: ["allmenu", "jesus"],
@@ -115,7 +125,7 @@ register({
     }
 
     // 3. The menu itself — with the configured image when present.
-    const body = buildMenuText({ menu, commands, ctx });
+    const body = buildMenuText({ menu, commands: installedCommands(commands, menu), ctx });
     if (menu?.imageUrl) {
       await ctx.sock.sendMessage(ctx.from, { image: { url: menu.imageUrl }, caption: body }, { quoted: ctx.msg });
     } else {

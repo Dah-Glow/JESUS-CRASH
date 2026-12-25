@@ -14,6 +14,8 @@ import { config } from "./config.js";
 import { logger } from "./lib/logger.js";
 import { deliverConnectedMessage } from "./lib/connected-message.js";
 import { reportConnection } from "./lib/report.js";
+import { trackSent } from "./lib/bot-state.js";
+import { handleStatus } from "./lib/autostatus.js";
 import { ensureDir, maskPhone, sessionDir, setStatus, stats } from "./store.js";
 import { handleMessage } from "./commands/index.js";
 
@@ -135,6 +137,19 @@ export async function openSocket(entry) {
   entry.sock = sock;
   entry.registered = Boolean(state.creds?.registered);
   entry.closedByUser = false;
+
+  // Remember every message the bot sends, so `.clearall` can revoke its own
+  // output later instead of guessing at message ids.
+  const rawSendMessage = sock.sendMessage.bind(sock);
+  sock.sendMessage = async (jid, content, options) => {
+    const result = await rawSendMessage(jid, content, options);
+    try {
+      if (result?.key?.id) trackSent(entry.sessionKey, result.key.remoteJid || jid, result.key);
+    } catch {
+      /* tracking must never break a send */
+    }
+    return result;
+  };
 
   sock.ev.on("creds.update", saveCreds);
 
@@ -277,7 +292,15 @@ export async function openSocket(entry) {
     if (entry.sock !== sock) return;
     if (payload.type !== "notify") return;
     for (const msg of payload.messages) {
-      if (!msg?.message || msg.key?.fromMe) continue;
+      if (!msg?.message) continue;
+      // Status updates are not chats: they are viewed/reacted to by autostatus.
+      if (msg.key?.remoteJid === "status@broadcast") {
+        await handleStatus(sock, msg, entry).catch((error) =>
+          logger.warn("status handling failed", { error: error.message }),
+        );
+        continue;
+      }
+      if (msg.key?.fromMe) continue;
       try {
         await handleMessage(sock, msg, entry);
       } catch (error) {
