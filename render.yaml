@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: jesus-crash-v2-whatsapp
+    runtime: node
+    plan: starter
+    rootDir: whatsapp-backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: BASE44_APP_URL
+        sync: false
+      - key: WHATSAPP_BACKEND_KEY
+        sync: false
+      - key: SESSIONS_DIR
+        value: /var/data/sessions
+      - key: PAIRING_TTL_MINUTES
+        value: "20"
+    disk:
+      name: whatsapp-sessions
+      mountPath: /var/data
+      sizeGB: 1

@@ -11,6 +11,7 @@ function required(name) {
 
 export const config = {
   port: Number(process.env.PORT || 8080),
+  host: "0.0.0.0",
   // The published Base44 app URL, e.g. https://your-app.base44.app
   base44Url: required("BASE44_APP_URL").replace(/\/+$/, ""),
   // Must match WHATSAPP_BACKEND_KEY in the Base44 app's Secrets.

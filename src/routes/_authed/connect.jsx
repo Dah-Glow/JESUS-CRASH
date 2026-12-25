@@ -102,7 +102,7 @@ function ConnectPage() {
     setBusy("generate");
     try {
       const result = await pair({
-        data: { phone_number: `${selected.dial}${phone.replace(/\D/g, "")}`, country: selected.name, country_code: `+${selected.dial}` },
+        data: { phone_number: phone.replace(/\D/g, ""), country: selected.name, country_code: `+${selected.dial}` },
       });
       if (result?.ok === false) {
         setError(result.message || "Could not generate a pairing code.");

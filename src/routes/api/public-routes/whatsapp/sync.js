@@ -46,9 +46,18 @@ export const Route = createFileRoute("/api/public-routes/whatsapp/sync")({
           const commandName = String(body.command_name || "").slice(0, 64);
           if (!commandName) return Response.json({ error: "command_name is required" }, { status: 400 });
 
+          let sessionId = body.session_id ? String(body.session_id) : null;
+          if (body.session_ref) {
+            const sessions = await svc.entities.WhatsappSession.filter({
+              session_ref: String(body.session_ref),
+              user_id: userId,
+            });
+            sessionId = sessions[0]?.id || null;
+          }
+
           const record = await svc.entities.CommandExecution.create({
             user_id: userId,
-            session_id: body.session_id ? String(body.session_id) : null,
+            session_id: sessionId,
             command_name: commandName,
             status: body.status === "error" ? "error" : "success",
             error_message: body.error_message ? String(body.error_message).slice(0, 500) : null,
@@ -65,26 +74,36 @@ export const Route = createFileRoute("/api/public-routes/whatsapp/sync")({
 
         if (action === "event") {
           const eventType = String(body.event_type || "error");
-          const sessionId = body.session_id ? String(body.session_id) : null;
+          let session = null;
+          if (body.session_ref) {
+            const rows = await svc.entities.WhatsappSession.filter({
+              session_ref: String(body.session_ref),
+              user_id: userId,
+            });
+            session = rows[0] || null;
+          } else if (body.session_id) {
+            const rows = await svc.entities.WhatsappSession.filter({
+              id: String(body.session_id),
+              user_id: userId,
+            });
+            session = rows[0] || null;
+          }
 
-          if (sessionId) {
-            const rows = await svc.entities.WhatsappSession.filter({ id: sessionId, user_id: userId });
-            if (rows[0]) {
-              const patch = {};
-              if (body.status) patch.status = body.status;
-              if (body.status === "connected") {
-                patch.last_connected_at = new Date().toISOString();
-                patch.error_message = null;
-              }
-              if (body.status === "disconnected") patch.last_disconnected_at = new Date().toISOString();
-              if (body.message && body.status === "error") patch.error_message = String(body.message).slice(0, 500);
-              if (Object.keys(patch).length) await svc.entities.WhatsappSession.update(sessionId, patch);
+          if (session) {
+            const patch = {};
+            if (body.status) patch.status = body.status;
+            if (body.status === "connected") {
+              patch.last_connected_at = new Date().toISOString();
+              patch.error_message = null;
             }
+            if (body.status === "disconnected") patch.last_disconnected_at = new Date().toISOString();
+            if (body.message && body.status === "error") patch.error_message = String(body.message).slice(0, 500);
+            if (Object.keys(patch).length) await svc.entities.WhatsappSession.update(session.id, patch);
           }
 
           await svc.entities.SessionEvent.create({
             user_id: userId,
-            session_id: sessionId,
+            session_id: session?.id || null,
             event_type: eventType,
             message: body.message ? String(body.message).slice(0, 400) : null,
             source: "backend",

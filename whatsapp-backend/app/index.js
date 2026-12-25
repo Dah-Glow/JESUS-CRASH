@@ -3,6 +3,8 @@ import { config, base44 } from "./runtime.js";
 import { SessionManager } from "./sessions.js";
 import { createMessageHandler } from "./commands.js";
 
+process.umask(0o077);
+
 const app = express();
 app.use(express.json({ limit: "64kb" }));
 
@@ -121,7 +123,7 @@ app.use((error, req, res, _next) => {
   res.status(500).json({ error: "INTERNAL", message: error.message || "Unexpected error." });
 });
 
-const server = app.listen(config.port, async () => {
+const server = app.listen(config.port, config.host, async () => {
   console.log(`[jesus-crash-v2] listening on :${config.port}`);
   const restored = await manager.restore();
   if (restored) console.log(`[jesus-crash-v2] restored ${restored} WhatsApp session(s)`);
