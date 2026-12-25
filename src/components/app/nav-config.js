@@ -4,6 +4,7 @@ import {
   Bot,
   CircleDollarSign,
   Gift,
+  GitBranch,
   LayoutDashboard,
   LifeBuoy,
   ListChecks,
@@ -50,6 +51,7 @@ export const ADMIN_NAV = [
   { label: "Backend Monitoring", to: "/admin/monitoring", icon: Bot },
   { label: "Application Settings", to: "/admin/settings", icon: Settings },
   { label: "GitHub Integration", to: "/admin/github", icon: ShieldCheck },
+  { label: "GitHub Updates", to: "/admin/updates", icon: GitBranch },
 ];
 
 // Bottom tab bar shown on phones and small tablets.

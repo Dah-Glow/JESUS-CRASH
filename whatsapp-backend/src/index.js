@@ -13,6 +13,8 @@ import qrRouter from "./routes/qr.js";
 import sessionsRouter from "./routes/sessions.js";
 import configRouter from "./routes/config.js";
 import botRouter from "./routes/bot.js";
+import updatesRouter from "./routes/updates.js";
+import { activateInstalled, startUpdateScheduler } from "./lib/update-manager.js";
 
 process.umask(0o077);
 
@@ -58,6 +60,7 @@ app.use("/api/qr", qrRouter);
 app.use("/api/sessions", sessionsRouter);
 app.use("/api/config", configRouter);
 app.use("/api/bot", botRouter);
+app.use("/api/updates", updatesRouter);
 
 app.get("/api/stats", (_req, res) => {
   res.json({
@@ -117,6 +120,11 @@ app.use((error, _req, res, _next) => {
 rehydrate();
 loadSettings();
 loadMenuConfig();
+
+// Approved downloaded commands are re-registered before any socket opens, so a
+// restart keeps them without ever re-importing a file the owner rejected.
+activateInstalled().catch((error) => logger.warn("installed command restore failed", { error: error.message }));
+startUpdateScheduler();
 
 // Bring stored sessions back online after a restart, staggered so a fresh boot
 // never opens every socket at once. Each session keeps its own credentials.

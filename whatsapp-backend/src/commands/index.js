@@ -15,6 +15,8 @@ import "./automation.js";
 import "./moderation.js";
 import "./access.js";
 import "./cleanup.js";
+import "./viewonce.js";
+import "./updates.js";
 
 const autoReplyCooldown = new Map();
 

@@ -28,6 +28,29 @@ export const Route = createFileRoute("/api/public-routes/backend-report")({
           return Response.json({ error: "Invalid payload" }, { status: 400 });
         }
 
+        // Repository updates are platform-wide, not tied to one session: every
+        // administrator gets the notice instead of a single session owner.
+        if (body.type === "update_available") {
+          const db = context.getBase44().asServiceRole;
+          const files = Array.isArray(body.files) ? body.files.slice(0, 12).map((f) => String(f).slice(0, 120)) : [];
+          const count = Number(body.count) || files.length;
+          const listed = await db.entities.User.list({ limit: 100 }).catch(() => []);
+          const admins = (Array.isArray(listed) ? listed : listed?.items || []).filter((u) => u.role === "admin");
+          await Promise.all(
+            admins.map((admin) =>
+              db.entities.Notification.create({
+                user_id: admin.id,
+                title: "New bot commands available",
+                message: `${count} command file(s) changed in the repository: ${files.join(", ")}`.slice(0, 400),
+                type: "system",
+                read: false,
+                created_by_id: admin.id,
+              }),
+            ),
+          );
+          return Response.json({ ok: true, notified: admins.length });
+        }
+
         const userId = typeof body.userId === "string" ? body.userId : "";
         if (!userId) return Response.json({ error: "userId required" }, { status: 400 });
 
