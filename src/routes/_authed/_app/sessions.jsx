@@ -92,7 +92,9 @@ function SessionsPage() {
                   </div>
                   <p className="mt-1.5 text-[11.5px] text-white/40">
                     {s.phone_masked || "number pending"} · via {s.method === "qr" ? "QR code" : "pairing code"} · created{" "}
-                    {fmtDateTime(s.created_date)} · last seen {fmtDateTime(s.last_seen_at)}
+                    {fmtDateTime(s.created_date)} ·{" "}
+                    {s.connected_at ? `connected ${fmtDateTime(s.connected_at)}` : "never connected"} · last seen{" "}
+                    {fmtDateTime(s.last_seen_at)}
                   </p>
                   {s.last_error && <p className="mt-1 text-[11px] text-rose-300/80">{s.last_error}</p>}
                 </div>

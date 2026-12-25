@@ -42,6 +42,8 @@ function persist() {
         name: entry.name,
         createdAt: entry.createdAt,
         connectedAt: entry.connectedAt,
+        registered: Boolean(entry.registered),
+        greeted: Boolean(entry.greeted),
       };
     }
     fs.writeFileSync(registryFile(), JSON.stringify(data, null, 2));
@@ -70,6 +72,8 @@ export function createEntry({ sessionKey, userId, method, phone, name }) {
     reconnects: 0,
     sock: null,
     pairing: null,
+    registered: false,
+    greeted: false,
   };
   sessions.set(sessionKey, entry);
   persist();
@@ -161,6 +165,9 @@ export function rehydrate() {
       reconnects: 0,
       sock: null,
       pairing: null,
+      registered: Boolean(meta.registered),
+      // Sessions linked before this flag existed count as already greeted.
+      greeted: meta.greeted === undefined ? Boolean(meta.connectedAt) : Boolean(meta.greeted),
     });
   }
   logger.info(`rehydrated ${dirs.length} stored session(s)`);

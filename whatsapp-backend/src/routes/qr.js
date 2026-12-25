@@ -7,7 +7,9 @@ import { logger } from "../lib/logger.js";
 
 const router = express.Router();
 
-const QR_WAIT_MS = 20_000;
+// Short wait only: the socket keeps working in the background and the dashboard
+// picks the code up through /status, so the request never hangs.
+const QR_WAIT_MS = 6_000;
 
 // QR authentication. Returns as soon as the first real payload is rendered —
 // the dashboard then polls /status for the transition to connected.
@@ -42,8 +44,8 @@ router.post("/", async (req, res) => {
       }
       await delay(300);
     }
-    setStatus(entry, "failed", { lastError: "WhatsApp did not emit a QR code in time." });
-    return res.status(504).json({ error: "WhatsApp did not emit a QR code in time. Try again." });
+    // Still initializing: the code arrives through the status poll.
+    return res.json({ qr: null, pending: true, expiresAt: null });
   } catch (error) {
     setStatus(entry, "failed", { lastError: error.message });
     logger.error("qr start failed", { sessionKey, error: error.message });

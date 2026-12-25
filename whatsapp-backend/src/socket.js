@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import pino from "pino";
 import QRCode from "qrcode";
 import {
@@ -11,6 +12,7 @@ import {
 } from "@whiskeysockets/baileys";
 import { config } from "./config.js";
 import { logger } from "./lib/logger.js";
+import { sendConnectedMessage } from "./lib/connected-message.js";
 import { ensureDir, sessionDir, setStatus, stats } from "./store.js";
 import { handleMessage } from "./commands/index.js";
 
@@ -35,6 +37,10 @@ async function renderQr(entry, qr) {
 // Opens (or reopens) the Baileys socket for an entry. Credentials are reused —
 // the session directory is never wiped here.
 export async function openSocket(entry) {
+  // One socket per session: a second one would take the account over and fight
+  // the first for the same credentials.
+  if (entry.sock) return entry.sock;
+
   const dir = ensureDir(sessionDir(entry.sessionKey));
   const { state, saveCreds } = await useMultiFileAuthState(dir);
 
@@ -71,6 +77,9 @@ export async function openSocket(entry) {
   sock.ev.on("creds.update", saveCreds);
 
   sock.ev.on("connection.update", async (update) => {
+    // A newer socket replaced this one — its events must not drive the session.
+    if (entry.sock !== sock) return;
+
     const { connection, lastDisconnect, qr, isNewLogin } = update;
 
     if (qr) await renderQr(entry, qr);
@@ -81,12 +90,26 @@ export async function openSocket(entry) {
 
     if (connection === "open") {
       entry.registered = true;
+      // Exactly one confirmation per newly linked account: `greeted` is
+      // persisted, so reconnects and restarts never send it again.
+      const greet = !entry.greeted;
+      if (greet) entry.greeted = true;
       setStatus(entry, "connected");
       logger.info("session connected", { sessionKey: entry.sessionKey });
+
+      if (greet) {
+        try {
+          await sendConnectedMessage(sock, entry);
+        } catch (error) {
+          stats.errors += 1;
+          logger.warn("connected confirmation failed", { sessionKey: entry.sessionKey, error: error.message });
+        }
+      }
     }
 
     if (connection === "close") {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
+      const message = String(lastDisconnect?.error?.message || "");
       entry.sock = null;
 
       if (entry.closedByUser) {
@@ -94,7 +117,30 @@ export async function openSocket(entry) {
         return;
       }
 
+      // Another WhatsApp Web / bot instance claimed the account. Wiping
+      // credentials would break the session for everyone, so keep them.
+      const conflict =
+        statusCode === DisconnectReason.connectionReplaced ||
+        statusCode === 440 ||
+        /conflict|replaced/i.test(message);
+      if (conflict) {
+        setStatus(entry, "failed", {
+          lastError: "Another linked device took over this WhatsApp account. Close the other session, then reconnect.",
+        });
+        logger.warn("session conflict — not reconnecting", { sessionKey: entry.sessionKey });
+        return;
+      }
+
+      // Logged out from the phone: the stored credentials are dead. Remove them
+      // so the number can be linked again, and allow a fresh pairing code.
       if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
+        entry.registered = false;
+        entry.greeted = false;
+        try {
+          fs.rmSync(sessionDir(entry.sessionKey), { recursive: true, force: true });
+        } catch (error) {
+          logger.warn("logged-out credentials cleanup failed", { error: error.message });
+        }
         setStatus(entry, "failed", { lastError: "Logged out from WhatsApp. Link this number again." });
         logger.warn("session logged out", { sessionKey: entry.sessionKey });
         return;
@@ -103,12 +149,12 @@ export async function openSocket(entry) {
       stats.reconnects += 1;
       entry.reconnects += 1;
       setStatus(entry, "reconnecting", {
-        lastError: lastDisconnect?.error?.message || `Connection closed (${statusCode ?? "unknown"})`,
+        lastError: message || `Connection closed (${statusCode ?? "unknown"})`,
       });
 
       // 515 means "restart required" — reconnect immediately.
       await delay(statusCode === 515 ? 400 : 2500);
-      if (entry.closedByUser) return;
+      if (entry.closedByUser || entry.sock) return;
       openSocket(entry).catch((error) => {
         stats.errors += 1;
         setStatus(entry, "failed", { lastError: error.message });
@@ -118,6 +164,7 @@ export async function openSocket(entry) {
   });
 
   sock.ev.on("messages.upsert", async (payload) => {
+    if (entry.sock !== sock) return;
     if (payload.type !== "notify") return;
     for (const msg of payload.messages) {
       if (!msg?.message || msg.key?.fromMe) continue;

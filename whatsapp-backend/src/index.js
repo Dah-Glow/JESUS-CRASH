@@ -1,8 +1,10 @@
 import crypto from "node:crypto";
 import express from "express";
+import { delay } from "@whiskeysockets/baileys";
 import { config } from "./config.js";
 import { logger } from "./lib/logger.js";
-import { rehydrate, sessions, stats } from "./store.js";
+import { hasCredentials, rehydrate, sessions, setStatus, stats } from "./store.js";
+import { openSocket } from "./socket.js";
 import { loadMenuConfig } from "./lib/menu-store.js";
 import { deleteBackup, downloadBackup, listBackups, uploadBackup } from "./lib/mega.js";
 import pairRouter from "./routes/pair.js";
@@ -112,8 +114,27 @@ app.use((error, _req, res, _next) => {
 rehydrate();
 loadMenuConfig();
 
+// Bring stored sessions back online after a restart, staggered so a fresh boot
+// never opens every socket at once. Each session keeps its own credentials.
+async function resumeStoredSessions() {
+  const stored = [...sessions.values()].filter((entry) => hasCredentials(entry.sessionKey));
+  if (!stored.length) return;
+  logger.info(`resuming ${stored.length} stored session(s)`);
+  for (const entry of stored) {
+    if (entry.sock) continue;
+    setStatus(entry, "reconnecting");
+    openSocket(entry).catch((error) => {
+      stats.errors += 1;
+      setStatus(entry, "failed", { lastError: error.message });
+      logger.error("session resume failed", { sessionKey: entry.sessionKey, error: error.message });
+    });
+    await delay(1200);
+  }
+}
+
 const server = app.listen(config.port, () => {
   logger.info(`JESUS-CRASH-V2 backend listening on :${config.port}`, { version: config.version });
+  resumeStoredSessions().catch((error) => logger.error("session resume crashed", { error: error.message }));
 });
 
 function shutdown(signal) {
