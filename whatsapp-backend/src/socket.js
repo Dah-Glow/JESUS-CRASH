@@ -12,7 +12,7 @@ import {
 } from "@whiskeysockets/baileys";
 import { config } from "./config.js";
 import { logger } from "./lib/logger.js";
-import { deliverConnectedMessage } from "./lib/connected-message.js";
+import { deliverConnectedMessage, shouldProcessMessage } from "./lib/connected-message.js";
 import { reportConnection } from "./lib/report.js";
 import { trackSent } from "./lib/bot-state.js";
 import { handleStatus } from "./lib/autostatus.js";
@@ -300,7 +300,7 @@ export async function openSocket(entry) {
         );
         continue;
       }
-      if (msg.key?.fromMe) continue;
+      if (!shouldProcessMessage(sock, msg)) continue;
       try {
         await handleMessage(sock, msg, entry);
       } catch (error) {

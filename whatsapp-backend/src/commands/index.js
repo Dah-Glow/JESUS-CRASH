@@ -52,9 +52,12 @@ export async function handleMessage(sock, msg, entry) {
   const text = extractText(msg).trim();
   const from = msg.key.remoteJid;
   if (!from) return;
+  if (msg.key?.fromMe && !text.startsWith(prefix)) return;
 
   const isGroup = from.endsWith("@g.us");
-  const sender = msg.key.participant || msg.key.remoteJid;
+  const sender = msg.key.fromMe
+    ? sock.user?.id || entry.phone || msg.key.remoteJid
+    : msg.key.participant || msg.key.remoteJid;
   const pushname = msg.pushName || "User";
   const reply = (body) => sock.sendMessage(from, { text: body }, { quoted: msg });
 

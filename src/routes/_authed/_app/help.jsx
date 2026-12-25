@@ -22,7 +22,7 @@ const TOPICS = [
   {
     icon: Terminal,
     title: "Run your first command",
-    body: "Connect a number, then send .menu in any chat from another phone. The bot replies with your published menu.",
+    body: "Connect a number, then send .menu from another phone to that number, or from the linked account's Message yourself chat. The bot replies with your published menu.",
   },
   {
     icon: ShieldCheck,
