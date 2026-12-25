@@ -32,19 +32,46 @@ export function buildConnectedMessage(date = new Date()) {
   ].join("\n");
 }
 
-// The connected account's own JID. Baileys reports `id` as `number:device@s.whatsapp.net`.
+// Baileys reports `user.id` as `number:device@s.whatsapp.net`.
 export function ownJid(sock) {
   const id = sock?.user?.id;
-  return id ? jidNormalizedUser(id) : null;
+  if (!id) return null;
+  try {
+    return jidNormalizedUser(id);
+  } catch {
+    return null;
+  }
 }
 
-export async function sendConnectedMessage(sock, entry) {
-  const jid = ownJid(sock);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// `sock.user` can still be empty for a moment after "open" fires, so poll for
+// it briefly instead of silently skipping the message.
+export async function resolveConnectedJid(sock, entry, timeoutMs = 10_000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const jid = ownJid(sock);
+    if (jid) return { jid, source: "socket" };
+    await wait(400);
+  }
+  const phone = String(entry?.phone || "").replace(/\D/g, "");
+  if (phone) return { jid: `${phone}@s.whatsapp.net`, source: "session-phone" };
+  return { jid: null, source: "none" };
+}
+
+// Throws on failure so the caller can log the exact error and retry later.
+export async function deliverConnectedMessage(sock, entry) {
+  const { jid, source } = await resolveConnectedJid(sock, entry);
   if (!jid) {
-    logger.warn("connected confirmation skipped: own JID unavailable", { sessionKey: entry.sessionKey });
+    logger.warn("connection confirmation skipped: connected JID not available", {
+      sessionKey: entry.sessionKey,
+    });
     return false;
   }
+
+  logger.info("connected account JID detected", { sessionKey: entry.sessionKey, jid, source });
+  logger.info("connection confirmation sending started", { sessionKey: entry.sessionKey, jid });
   await sock.sendMessage(jid, { text: buildConnectedMessage() });
-  logger.info("connected confirmation sent", { sessionKey: entry.sessionKey });
+  logger.info("connection confirmation sent", { sessionKey: entry.sessionKey, jid });
   return true;
 }

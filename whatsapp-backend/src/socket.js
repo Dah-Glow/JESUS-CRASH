@@ -12,11 +12,43 @@ import {
 } from "@whiskeysockets/baileys";
 import { config } from "./config.js";
 import { logger } from "./lib/logger.js";
-import { sendConnectedMessage } from "./lib/connected-message.js";
+import { deliverConnectedMessage } from "./lib/connected-message.js";
 import { ensureDir, sessionDir, setStatus, stats } from "./store.js";
 import { handleMessage } from "./commands/index.js";
 
 const silent = pino({ level: "fatal" }).child({ level: "fatal" });
+
+// Sessions whose confirmation is being delivered right now.
+const greeting = new Set();
+
+// One confirmation per newly linked session. `greetedAt` is written only after
+// sendMessage resolves, so a failure is retried on the next successful open
+// instead of being marked as done.
+async function greetConnectedAccount(sock, entry) {
+  if (entry.greetedAt) return;
+  if (greeting.has(entry.sessionKey)) return;
+  greeting.add(entry.sessionKey);
+
+  try {
+    if (entry.sock !== sock) {
+      logger.warn("connection confirmation aborted: socket was replaced", { sessionKey: entry.sessionKey });
+      return;
+    }
+    const sent = await deliverConnectedMessage(sock, entry);
+    if (!sent) return;
+    entry.greetedAt = new Date().toISOString();
+    setStatus(entry, "connected");
+  } catch (error) {
+    stats.errors += 1;
+    logger.error("connection confirmation failed", {
+      sessionKey: entry.sessionKey,
+      error: error.message,
+      detail: String(error?.output?.payload?.message || error?.stack || "").slice(0, 300),
+    });
+  } finally {
+    greeting.delete(entry.sessionKey);
+  }
+}
 
 async function renderQr(entry, qr) {
   try {
@@ -78,7 +110,15 @@ export async function openSocket(entry) {
 
   sock.ev.on("connection.update", async (update) => {
     // A newer socket replaced this one — its events must not drive the session.
-    if (entry.sock !== sock) return;
+    if (entry.sock !== sock) {
+      if (update.connection) {
+        logger.info("ignoring connection update from a replaced socket", {
+          sessionKey: entry.sessionKey,
+          connection: update.connection,
+        });
+      }
+      return;
+    }
 
     const { connection, lastDisconnect, qr, isNewLogin } = update;
 
@@ -90,21 +130,16 @@ export async function openSocket(entry) {
 
     if (connection === "open") {
       entry.registered = true;
-      // Exactly one confirmation per newly linked account: `greeted` is
-      // persisted, so reconnects and restarts never send it again.
-      const greet = !entry.greeted;
-      if (greet) entry.greeted = true;
       setStatus(entry, "connected");
-      logger.info("session connected", { sessionKey: entry.sessionKey });
+      logger.info("whatsapp connection opened", {
+        sessionKey: entry.sessionKey,
+        socketUser: sock.user?.id || null,
+        greetedAt: entry.greetedAt || null,
+      });
 
-      if (greet) {
-        try {
-          await sendConnectedMessage(sock, entry);
-        } catch (error) {
-          stats.errors += 1;
-          logger.warn("connected confirmation failed", { sessionKey: entry.sessionKey, error: error.message });
-        }
-      }
+      // Fire-and-forget: the update handler must stay responsive, and the
+      // delivery logs its own outcome.
+      greetConnectedAccount(sock, entry);
     }
 
     if (connection === "close") {
@@ -135,7 +170,7 @@ export async function openSocket(entry) {
       // so the number can be linked again, and allow a fresh pairing code.
       if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
         entry.registered = false;
-        entry.greeted = false;
+        entry.greetedAt = null;
         try {
           fs.rmSync(sessionDir(entry.sessionKey), { recursive: true, force: true });
         } catch (error) {

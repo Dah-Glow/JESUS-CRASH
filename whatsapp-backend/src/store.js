@@ -43,7 +43,7 @@ function persist() {
         createdAt: entry.createdAt,
         connectedAt: entry.connectedAt,
         registered: Boolean(entry.registered),
-        greeted: Boolean(entry.greeted),
+        greetedAt: entry.greetedAt || null,
       };
     }
     fs.writeFileSync(registryFile(), JSON.stringify(data, null, 2));
@@ -73,7 +73,7 @@ export function createEntry({ sessionKey, userId, method, phone, name }) {
     sock: null,
     pairing: null,
     registered: false,
-    greeted: false,
+    greetedAt: null,
   };
   sessions.set(sessionKey, entry);
   persist();
@@ -166,8 +166,9 @@ export function rehydrate() {
       sock: null,
       pairing: null,
       registered: Boolean(meta.registered),
-      // Sessions linked before this flag existed count as already greeted.
-      greeted: meta.greeted === undefined ? Boolean(meta.connectedAt) : Boolean(meta.greeted),
+      // Only a timestamp written after a successful send counts as greeted, so
+      // sessions from before this field existed still get exactly one delivery.
+      greetedAt: meta.greetedAt || null,
     });
   }
   logger.info(`rehydrated ${dirs.length} stored session(s)`);
