@@ -67,7 +67,7 @@ function buildMenuText({ menu, commands, ctx }) {
 ╰──────────────⬣`;
 
   for (const key of Object.keys(grouped).sort()) {
-    text += `\n\n╔═══❖•ೋ 🌐 *${key} MENU* ೋ•❖═══╗`;
+    text += `\n\n╔═══❖•ೋ 🌐 *${key}* ೋ•❖═══╗`;
     grouped[key]
       .sort((a, b) => a.name.localeCompare(b.name))
       .forEach((cmd) => {
@@ -97,11 +97,6 @@ register({
   desc: "Show the published bot menu",
   run: async (ctx) => {
     const { menu, commands } = getMenuConfig();
-
-    // Optional owner-only mode, configurable by the operator.
-    if (menu?.menuOwnerOnly && !ctx.isOwner) {
-      return ctx.reply("❌ This command is for the bot *owner only*.");
-    }
 
     // 1. React to the triggering message.
     try {

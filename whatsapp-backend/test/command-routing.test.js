@@ -59,10 +59,13 @@ test("other users can run commands while public mode is enabled", async () => {
   const sock = createSocket();
   const chat = "friend@s.whatsapp.net";
 
-  await handleMessage(sock, createMessage({ remoteJid: chat }), createEntry("public-mode"));
+  await handleMessage(
+    sock,
+    createMessage({ remoteJid: chat, text: ".menu" }),
+    createEntry("public-mode"),
+  );
 
-  assert.equal(sock.sent.length, 1);
-  assert.match(sock.sent[0].content.text, /Bot is online/);
+  assert.ok(sock.sent.some(({ jid, content }) => jid === chat && content.text?.includes("MENU")));
 });
 
 test("private mode blocks other users in direct and group chats but keeps owner access", async () => {
