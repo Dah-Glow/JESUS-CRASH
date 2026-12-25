@@ -28,7 +28,7 @@ export default function DashboardPreview({ className = "" }) {
           <span className="h-2.5 w-2.5 rounded-full bg-amber-400/70" />
           <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/70" />
           <div className="ml-3 flex flex-1 items-center gap-2 rounded-md bg-white/5 px-2.5 py-1 text-[10px] text-white/40">
-            <Search className="h-3 w-3" /> app.knightflow.io/dashboard
+            <Search className="h-3 w-3" /> app.jesus-crash-v2.io/dashboard
           </div>
         </div>
 
@@ -36,7 +36,7 @@ export default function DashboardPreview({ className = "" }) {
           <aside className="hidden w-40 shrink-0 border-r border-white/8 p-3 sm:block">
             <div className="mb-4 flex items-center gap-2 px-1">
               <span className="h-6 w-6 rounded-lg bg-gradient-to-br from-violet-500 to-cyan-400" />
-              <span className="font-display text-[11px] font-semibold text-white">KnightFlow</span>
+              <span className="font-display text-[11px] font-semibold text-white">JESUS-CRASH-V2</span>
             </div>
             <div className="space-y-1">
               {NAV.map(({ icon: Icon, label, active }) => (

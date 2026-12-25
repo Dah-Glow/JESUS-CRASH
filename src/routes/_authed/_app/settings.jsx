@@ -47,7 +47,7 @@ function BotSettingsPage() {
     try {
       await doSave({
         data: {
-          bot_name: form.bot_name || "KnightFlow Bot",
+          bot_name: form.bot_name || "JESUS-CRASH-V2 Bot",
           prefix: form.prefix || ".",
           owner_name: form.owner_name || "",
           description: form.description || "",

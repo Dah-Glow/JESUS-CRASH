@@ -1,4 +1,4 @@
-# KnightFlow WhatsApp backend
+# JESUS-CRASH-V2 WhatsApp backend
 
 Persistent Node.js (ES Modules) service that owns every Baileys connection. The
 dashboard never talks to WhatsApp directly — it calls this service server-to-server

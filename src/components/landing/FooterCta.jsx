@@ -75,7 +75,7 @@ export default function FooterCta() {
             </div>
           </div>
           <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t border-white/8 pt-6 text-[11.5px] text-white/30 sm:flex-row">
-            <p>© {new Date().getFullYear()} KnightFlow. Independent WhatsApp automation platform.</p>
+            <p>© {new Date().getFullYear()} JESUS-CRASH-V2. Independent WhatsApp automation platform.</p>
             <p>Not affiliated with WhatsApp or Meta.</p>
           </div>
         </div>

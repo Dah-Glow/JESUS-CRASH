@@ -111,7 +111,7 @@ rehydrate();
 loadMenuConfig();
 
 const server = app.listen(config.port, () => {
-  logger.info(`KnightFlow backend listening on :${config.port}`, { version: config.version });
+  logger.info(`JESUS-CRASH-V2 backend listening on :${config.port}`, { version: config.version });
 });
 
 function shutdown(signal) {

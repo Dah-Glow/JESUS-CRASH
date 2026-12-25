@@ -1,9 +1,9 @@
 {
-  "name": "knightflow-whatsapp-backend",
+  "name": "jesus-crash-v2-whatsapp-backend",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Persistent Baileys service for KnightFlow — QR and pairing-code authentication, session registry and the command engine.",
+  "description": "Persistent Baileys service for JESUS-CRASH-V2 — QR and pairing-code authentication, session registry and the command engine.",
   "main": "src/index.js",
   "engines": {
     "node": ">=20"

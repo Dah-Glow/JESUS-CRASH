@@ -11,7 +11,7 @@ export default function Brand({ compact = false, className }) {
       </span>
       {!compact && (
         <span className="font-display text-[1.05rem] font-semibold tracking-tight text-white">
-          Knight<span className="text-gradient">Flow</span>
+          JESUS-CRASH<span className="text-gradient">-V2</span>
         </span>
       )}
     </Link>

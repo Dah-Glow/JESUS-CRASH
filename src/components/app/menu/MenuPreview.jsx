@@ -24,7 +24,7 @@ export default function MenuPreview({ config, commands }) {
       return acc;
     }, {});
 
-    let body = `╭───〔 *${config.botName || "KnightFlow Bot"} MENU* 〕───⬣
+    let body = `╭───〔 *${config.botName || "JESUS-CRASH-V2 Bot"} MENU* 〕───⬣
 │ 🤖 Bot de: *${config.ownerName || "Owner"}*
 │ 💬 User: *Member*
 │ ⏱️ Uptime: *0h 0m 0s*
@@ -45,7 +45,7 @@ export default function MenuPreview({ config, commands }) {
         body += `\n╚════════════════════╝`;
       });
 
-    body += `\n\n${config.footer || "🔋 Powered by KnightFlow"}`;
+    body += `\n\n${config.footer || "🔋 Powered by JESUS-CRASH-V2"}`;
     return body;
   }, [config, commands]);
 

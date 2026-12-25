@@ -43,10 +43,10 @@ export function saveMenuConfig({ menu, commands }) {
 export function getMenuConfig() {
   return {
     menu: state.menu || {
-      botName: "KnightFlow Bot",
+      botName: "JESUS-CRASH-V2 Bot",
       ownerName: "Owner",
       prefix: ".",
-      footer: "🔋 Powered by KnightFlow",
+      footer: "🔋 Powered by JESUS-CRASH-V2",
       imageUrl: "",
       hiddenCommands: [],
       descriptions: {},

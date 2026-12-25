@@ -42,7 +42,7 @@ const STAGES = [
 ];
 
 function buildMenuText({ menu, commands, ctx }) {
-  const botName = menu?.botName || "KnightFlow Bot";
+  const botName = menu?.botName || "JESUS-CRASH-V2 Bot";
   const ownerName = menu?.ownerName || "Owner";
   const prefix = menu?.prefix || ".";
   const hidden = menu?.hiddenCommands || [];
@@ -76,7 +76,7 @@ function buildMenuText({ menu, commands, ctx }) {
     text += `\n╚════════════════════╝`;
   }
 
-  text += `\n\n${menu?.footer || "🔋 Powered by KnightFlow"}`;
+  text += `\n\n${menu?.footer || "🔋 Powered by JESUS-CRASH-V2"}`;
   return text.trim();
 }
 

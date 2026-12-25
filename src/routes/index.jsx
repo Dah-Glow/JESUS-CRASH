@@ -11,7 +11,7 @@ import FooterCta from "@/components/landing/FooterCta";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "KnightFlow — WhatsApp Bot Management Platform" },
+      { title: "JESUS-CRASH-V2 — WhatsApp Bot Management Platform" },
       {
         name: "description",
         content:

@@ -14,7 +14,7 @@ export const Route = createFileRoute("/_authed/admin/settings")({
 });
 
 const KNOWN = [
-  { key: "platform_name", label: "Platform name", placeholder: "KnightFlow", description: "Shown in emails and the dashboard header." },
+  { key: "platform_name", label: "Platform name", placeholder: "JESUS-CRASH-V2", description: "Shown in emails and the dashboard header." },
   { key: "support_email", label: "Support email", placeholder: "support@example.com", description: "Where members are pointed for help." },
   { key: "session_limit_per_user", label: "Sessions per member", placeholder: "5", description: "Soft limit shown in the connect flow." },
   { key: "welcome_coins", label: "Welcome coins", placeholder: "200", description: "Coins credited when a wallet is first created." },

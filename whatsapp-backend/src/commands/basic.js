@@ -100,7 +100,7 @@ register({
   pattern: "owner",
   category: "general",
   desc: "Show configured owner information",
-  run: (ctx) => ctx.reply(`👤 *Owner:* ${ctx.menu?.ownerName || "Owner"}\n🤖 *Bot:* ${ctx.menu?.botName || "KnightFlow Bot"}`),
+  run: (ctx) => ctx.reply(`👤 *Owner:* ${ctx.menu?.ownerName || "Owner"}\n🤖 *Bot:* ${ctx.menu?.botName || "JESUS-CRASH-V2 Bot"}`),
 });
 
 register({
@@ -110,7 +110,7 @@ register({
   run: (ctx) => {
     const { menu } = getMenuConfig();
     return ctx.reply(
-      `🤖 *${menu?.botName || "KnightFlow Bot"}*\n\n` +
+      `🤖 *${menu?.botName || "JESUS-CRASH-V2 Bot"}*\n\n` +
         `👤 Owner: *${menu?.ownerName || "Owner"}*\n` +
         `🔰 Prefix: *${ctx.prefix}*\n` +
         `📚 Commands: *${listCommands().length}*\n` +

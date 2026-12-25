@@ -97,10 +97,10 @@ export async function ensureBotSettings(base44, user) {
   if (existing.length) return existing[0];
   return db.entities.BotSettings.create({
     user_id: user.id,
-    bot_name: "KnightFlow Bot",
+    bot_name: "JESUS-CRASH-V2 Bot",
     prefix: ".",
     owner_name: user.full_name || "Owner",
-    description: "A WhatsApp assistant managed from KnightFlow.",
+    description: "A WhatsApp assistant managed from JESUS-CRASH-V2.",
     welcome_message: "Welcome to the group! Type .menu to see what I can do.",
     goodbye_message: "Goodbye and good luck!",
     group_rules: "1. Be respectful.\n2. No spam or flooding.\n3. Keep on topic.",

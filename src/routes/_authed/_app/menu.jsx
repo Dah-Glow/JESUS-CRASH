@@ -17,13 +17,13 @@ export const Route = createFileRoute("/_authed/_app/menu")({
 });
 
 const DEFAULTS = {
-  botName: "KnightFlow Bot",
+  botName: "JESUS-CRASH-V2 Bot",
   ownerName: "Owner",
   prefix: ".",
   title: "Menu",
   imageUrl: "",
-  footer: "🔋 Powered by KnightFlow",
-  description: "A WhatsApp assistant managed from KnightFlow.",
+  footer: "🔋 Powered by JESUS-CRASH-V2",
+  description: "A WhatsApp assistant managed from JESUS-CRASH-V2.",
   welcomeMessage: "Welcome! Type .menu to see what I can do.",
   groupRules: "1. Be respectful.\n2. No spam.\n3. Stay on topic.",
   hiddenCommands: [],
