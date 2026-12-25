@@ -10,6 +10,17 @@ function cleanPhone(value) {
   return String(value || "").replace(/[^0-9]/g, "");
 }
 
+// WhatsApp needs the full international number with no plus sign and no
+// national trunk zero. A number typed with the country code already in it must
+// not end up carrying the dial code twice.
+function normalizeE164(local, dial) {
+  const digits = cleanPhone(local);
+  const code = cleanPhone(dial);
+  if (!code) return digits.replace(/^0+/, "");
+  if (digits.startsWith(code)) return digits;
+  return `${code}${digits.replace(/^0+/, "")}`;
+}
+
 async function ownedSession(svc, user, sessionId) {
   const rows = await svc.entities.WhatsappSession.filter({ id: sessionId, user_id: user.id });
   if (!rows[0]) throw Object.assign(new Error("Session not found"), { status: 404 });
@@ -74,7 +85,15 @@ export const requestPairing = createServerFn({ method: "POST" })
       return { ok: false, code: "SUSPENDED", message: "Your account is suspended. Contact support." };
     }
 
-    const e164 = `${cleanPhone(data.country_code)}${digits}`;
+    const e164 = normalizeE164(data.phone_number, data.country_code);
+    if (!/^[0-9]{8,15}$/.test(e164)) {
+      return {
+        ok: false,
+        code: "INVALID_PHONE",
+        message: "Enter the number in full international format, with the country code selected.",
+      };
+    }
+
     const result = await backend.requestPairing({
       user_id: user.id,
       phone_number: e164,
