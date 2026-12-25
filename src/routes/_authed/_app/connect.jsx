@@ -110,6 +110,7 @@ function ConnectPage() {
       const res = await doStatus({ data: { sessionId } });
       if (res.ok && res.session) {
         setStatus(res.session.status);
+        if (res.session.status === "failed" && res.session.last_error) setError(res.session.last_error);
         if (res.qr) setQr(res.qr);
         if (res.code) setCode(res.code);
         if (res.expiresAt) setExpiresAt(res.expiresAt);

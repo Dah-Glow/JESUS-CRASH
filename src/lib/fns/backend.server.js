@@ -8,10 +8,17 @@ export function backendConfig() {
   return { url, secret: secret || null, configured: Boolean(url && secret) };
 }
 
-const TIMEOUT_MS = 20000;
+// Fast reads (status, health) get a short budget; operations that make the
+// backend open a Baileys socket or that hit a Render cold start get more.
+const DEFAULT_TIMEOUT_MS = 20000;
+export const SLOW_TIMEOUT_MS = 60000;
+
+function isTimeout(error) {
+  return error?.name === "TimeoutError" || /aborted due to timeout|timed out/i.test(error?.message || "");
+}
 
 // Server-to-server call. The shared secret never reaches the browser.
-export async function backendFetch(path, { method = "GET", body } = {}) {
+export async function backendFetch(path, { method = "GET", body, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   const { url, secret, configured } = backendConfig();
   if (!configured) {
     return {
@@ -27,17 +34,23 @@ export async function backendFetch(path, { method = "GET", body } = {}) {
       method,
       headers: { "content-type": "application/json", "x-knightflow-secret": secret },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const data = await res.json().catch(() => ({}));
     return { ok: res.ok, configured: true, status: res.status, data, latency: Date.now() - startedAt };
   } catch (error) {
+    const timedOut = isTimeout(error);
     return {
       ok: false,
       configured: true,
       status: 0,
+      timedOut,
       latency: Date.now() - startedAt,
-      data: { error: error?.message || "The WhatsApp backend did not respond." },
+      data: {
+        error: timedOut
+          ? "The WhatsApp backend took too long to answer. It is probably starting up — wait about 30 seconds and try again."
+          : error?.message || "The WhatsApp backend did not respond.",
+      },
     };
   }
 }

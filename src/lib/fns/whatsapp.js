@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
-import { backendConfig, backendFetch, maskPhone } from "@/lib/fns/backend.server";
+import { SLOW_TIMEOUT_MS, backendConfig, backendFetch, maskPhone } from "@/lib/fns/backend.server";
 import { SESSION_REWARD, addCoins, asArray, logActivity, notify } from "@/lib/fns/core.server";
 
 const svc = (base44) => base44.asServiceRole;
@@ -60,6 +60,7 @@ export const startPairing = createServerFn({ method: "POST" })
 
     const res = await backendFetch("/api/pair", {
       method: "POST",
+      timeoutMs: SLOW_TIMEOUT_MS,
       body: { sessionKey, userId: user.id, phone: digits, name: data.name, country: data.country || null },
     });
 
@@ -111,6 +112,7 @@ export const startQr = createServerFn({ method: "POST" })
 
     const res = await backendFetch("/api/qr", {
       method: "POST",
+      timeoutMs: SLOW_TIMEOUT_MS,
       body: { sessionKey, userId: user.id, name: data.name },
     });
 
@@ -134,7 +136,10 @@ export const refreshSessionCode = createServerFn({ method: "POST" })
     const { user, getBase44 } = context;
     const base44 = getBase44();
     const session = await loadOwnedSession(base44, user, data.sessionId);
-    const res = await backendFetch(`/api/sessions/${session.session_key}/refresh`, { method: "POST" });
+    const res = await backendFetch(`/api/sessions/${session.session_key}/refresh`, {
+      method: "POST",
+      timeoutMs: SLOW_TIMEOUT_MS,
+    });
     if (!res.ok) return { ok: false, error: res.data?.error || "Could not refresh the code." };
     return { ok: true, qr: res.data.qr, code: res.data.code, expiresAt: res.data.expiresAt };
   });

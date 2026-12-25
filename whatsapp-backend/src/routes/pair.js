@@ -53,14 +53,23 @@ router.post("/", async (req, res) => {
 
   try {
     if (!entry.sock) await openSocket(entry);
-    const { code, expiresAt } = await requestPairingCodeFor(entry, e164);
-    logger.info("pairing code returned", { sessionKey });
-    return res.json({ code, expiresAt });
   } catch (error) {
     setStatus(entry, "failed", { lastError: error.message });
-    logger.error("pairing failed", { sessionKey, error: error.message });
-    return res.status(503).json({ error: error.message || "Failed to get a pairing code. Check the number and try again." });
+    logger.error("pairing socket failed", { sessionKey, error: error.message });
+    return res.status(503).json({ error: error.message || "Failed to start the pairing socket." });
   }
+
+  // Never block the dashboard on Baileys: requesting a code needs the socket
+  // open (often several seconds, longer on a cold start), so it runs in the
+  // background and the dashboard picks the code up through /status.
+  requestPairingCodeFor(entry, e164)
+    .then(({ expiresAt }) => logger.info("pairing code ready", { sessionKey, expiresAt }))
+    .catch((error) => {
+      setStatus(entry, "failed", { lastError: error.message });
+      logger.error("pairing failed", { sessionKey, error: error.message });
+    });
+
+  return res.status(202).json({ pending: true, code: entry.code || null, expiresAt: entry.codeExpiresAt || null });
 });
 
 export default router;

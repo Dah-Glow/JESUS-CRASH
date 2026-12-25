@@ -44,12 +44,14 @@ router.post("/:key/refresh", async (req, res) => {
     entry.qrExpiresAt = null;
     setStatus(entry, "initializing");
     await openSocket(entry);
+    // Stay well under the dashboard's request budget: a fresh QR normally
+    // arrives in a few seconds, and /status keeps delivering it anyway.
     const started = Date.now();
-    while (Date.now() - started < 20_000) {
+    while (Date.now() - started < 10_000) {
       if (entry.qr) return res.json({ qr: entry.qr, expiresAt: entry.qrExpiresAt });
       await delay(300);
     }
-    return res.status(504).json({ error: "No fresh QR code arrived in time." });
+    return res.status(504).json({ error: "No fresh QR code arrived in time. Check the connection again in a moment." });
   } catch (error) {
     logger.error("refresh failed", { key: req.params.key, error: error.message });
     return res.status(503).json({ error: error.message });

@@ -97,6 +97,12 @@ export default function PairingPanel({ code, expiresAt, status, busy, configured
         registered to.
       </p>
 
+      {!code && status === "waiting_pairing" && (
+        <p className="flex items-center gap-2 text-[12px] text-white/45">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Requesting a pairing code from WhatsApp…
+        </p>
+      )}
+
       {code && (
         <div className="rounded-2xl border border-violet-400/25 bg-gradient-to-br from-violet-600/12 to-cyan-500/8 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
