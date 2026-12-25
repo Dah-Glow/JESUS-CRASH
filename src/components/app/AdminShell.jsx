@@ -86,7 +86,7 @@ export default function AdminShell() {
   }
 
   return (
-    <div className="min-h-screen bg-[#05040a]">
+    <div className="min-h-screen overflow-x-hidden bg-[#05040a]">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-white/8 bg-[#06060d]/95 backdrop-blur-xl lg:block">
         <AdminSidebarBody />
       </aside>
@@ -115,7 +115,7 @@ export default function AdminShell() {
           </div>
           <span className="max-w-[180px] truncate text-[12px] text-white/45">{user?.email}</span>
         </header>
-        <main className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-6 lg:py-10">
+        <main className="mx-auto w-full max-w-6xl px-4 py-6 pb-12 sm:px-6 lg:py-10">
           <Outlet />
         </main>
       </div>

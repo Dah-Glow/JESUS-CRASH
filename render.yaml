@@ -9,7 +9,7 @@ services:
     healthCheckPath: /health
     envVars:
       - key: DASHBOARD_URL
-        value: https://convivial-pulse-bot-flow.base44.app
+        value: https://knight-link-core.base44.app
       - key: KNIGHTFLOW_SECRET
         sync: false
       - key: SESSION_DIR

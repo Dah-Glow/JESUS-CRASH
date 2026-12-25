@@ -15,6 +15,7 @@ const TYPE_LABELS = {
   welcome: "Welcome bonus",
   session_reward: "Session reward",
   reward: "Reward",
+  referral: "Referral reward",
   admin_adjust: "Admin adjustment",
   spend: "Spend",
 };

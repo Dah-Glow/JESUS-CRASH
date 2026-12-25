@@ -4,6 +4,7 @@ import { Bell, ChevronsLeft, ChevronsRight, LogOut, Menu as MenuIcon, ShieldChec
 import { useAuth } from "@/lib/AuthContext";
 import { USER_NAV } from "@/components/app/nav-config";
 import Brand from "@/components/landing/Brand";
+import MobileTabBar from "@/components/app/MobileTabBar";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -94,7 +95,7 @@ export default function AppShell({ children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="min-h-screen bg-[#05040a]">
+    <div className="min-h-screen overflow-x-hidden bg-[#05040a]">
       <aside
         className={cn(
           "fixed inset-y-0 left-0 z-40 hidden border-r border-white/8 bg-[#07060f]/95 backdrop-blur-xl transition-[width] duration-300 lg:block",
@@ -174,8 +175,9 @@ export default function AppShell({ children }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-6 lg:py-10">{children}</main>
+        <main className="mx-auto w-full max-w-6xl px-4 py-7 pb-28 sm:px-6 lg:py-10">{children}</main>
       </div>
+      <MobileTabBar />
     </div>
   );
 }

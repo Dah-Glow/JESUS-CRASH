@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Smartphone,
   User,
+  Users,
 } from "lucide-react";
 
 export const USER_NAV = [
@@ -24,6 +25,7 @@ export const USER_NAV = [
   { label: "Bot Settings", to: "/settings", icon: Settings },
   { label: "Coin Wallet", to: "/wallet", icon: CircleDollarSign },
   { label: "Rewards", to: "/rewards", icon: Gift },
+  { label: "Referrals", to: "/referrals", icon: Users },
   { label: "Notifications", to: "/notifications", icon: Bell },
   { label: "Activity Logs", to: "/activity", icon: Activity },
   { label: "Profile", to: "/profile", icon: User },
@@ -36,6 +38,7 @@ export const ADMIN_NAV = [
   { label: "WhatsApp Sessions", to: "/admin/sessions", icon: Smartphone },
   { label: "Coin Management", to: "/admin/coins", icon: CircleDollarSign },
   { label: "Rewards", to: "/admin/rewards", icon: Gift },
+  { label: "Referral Management", to: "/admin/referrals", icon: Users },
   { label: "Command Center", to: "/admin/commands", icon: MessageSquareCode },
   { label: "Menu Management", to: "/admin/menu", icon: ListChecks },
   { label: "Plugin Management", to: "/admin/plugins", icon: Bot },
@@ -45,4 +48,13 @@ export const ADMIN_NAV = [
   { label: "Backend Monitoring", to: "/admin/monitoring", icon: Bot },
   { label: "Application Settings", to: "/admin/settings", icon: Settings },
   { label: "GitHub Integration", to: "/admin/github", icon: ShieldCheck },
+];
+
+// Bottom tab bar shown on phones and small tablets.
+export const MOBILE_TABS = [
+  { label: "Home", to: "/dashboard", icon: LayoutDashboard },
+  { label: "Connect", to: "/connect", icon: QrCode },
+  { label: "Sessions", to: "/sessions", icon: Smartphone },
+  { label: "Wallet", to: "/wallet", icon: CircleDollarSign },
+  { label: "Invite", to: "/referrals", icon: Users },
 ];
