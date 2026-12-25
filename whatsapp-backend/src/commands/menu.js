@@ -42,7 +42,7 @@ const STAGES = [
 ];
 
 function buildMenuText({ menu, commands, ctx }) {
-  const botName = menu?.botName || "JESUS-CRASH-V2 Bot";
+  const botName = menu?.botName || "JESUS-CRASH-V2";
   const ownerName = menu?.ownerName || "Owner";
   const prefix = menu?.prefix || ".";
   const hidden = menu?.hiddenCommands || [];
