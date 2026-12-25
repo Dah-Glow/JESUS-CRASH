@@ -51,7 +51,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitUntilSendable(sock, timeoutMs = 15_000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
-    if (sock?.ws?.readyState === 1 && sock?.user?.id) return true;
+    if (sock?.ws?.isOpen === true && sock?.user?.id) return true;
     await wait(500);
   }
   return false;
@@ -84,37 +84,36 @@ export async function deliverConnectedMessage(sock, entry, attempt = 1) {
   if (!(await waitUntilSendable(sock))) {
     logger.warn("connection confirmation waited for a sendable socket and gave up", {
       sessionKey: entry.sessionKey,
-      readyState: sock?.ws?.readyState ?? null,
+      socketOpen: sock?.ws?.isOpen === true,
     });
+    throw new Error("WhatsApp socket is not ready to send the connection confirmation.");
   }
 
   const candidates = selfJidCandidates(sock, entry);
   if (!candidates.length) {
-    logger.warn("connection confirmation skipped: connected JID not available", {
-      sessionKey: entry.sessionKey,
-      user: sock?.user || null,
-    });
+    logger.warn("connection confirmation skipped: connected JID not available", { sessionKey: entry.sessionKey });
     return false;
   }
 
   let lastError = null;
   for (const { jid, label } of candidates) {
-    logger.info("connected account JID detected", { sessionKey: entry.sessionKey, jid, source: label });
-    logger.info("connection confirmation sending started", { sessionKey: entry.sessionKey, jid, attempt });
+    logger.info("connection confirmation sending started", {
+      sessionKey: entry.sessionKey,
+      source: label,
+      attempt,
+    });
     try {
       await sock.sendMessage(jid, { text: buildConnectedMessage() });
-      logger.info("connection confirmation sent", { sessionKey: entry.sessionKey, jid, source: label, attempt });
+      logger.info("connection confirmation sent", { sessionKey: entry.sessionKey, source: label, attempt });
       return true;
     } catch (error) {
       lastError = error;
       logger.error("connection confirmation address rejected", {
         sessionKey: entry.sessionKey,
-        jid,
         source: label,
         attempt,
         error: error.message,
         detail: String(error?.output?.payload?.message || "").slice(0, 200),
-        user: sock?.user || null,
       });
     }
   }

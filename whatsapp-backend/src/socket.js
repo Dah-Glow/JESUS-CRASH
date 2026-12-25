@@ -183,7 +183,7 @@ export async function openSocket(entry) {
       syncStatus(entry, "connected", {}, "WhatsApp connection opened.");
       logger.info("whatsapp connection opened", {
         sessionKey: entry.sessionKey,
-        socketUser: sock.user?.id || null,
+        hasLinkedUser: Boolean(sock.user?.id),
         greetedAt: entry.greetedAt || null,
       });
 
@@ -317,8 +317,7 @@ export async function openSocket(entry) {
 async function waitForSocketOpen(sock, timeoutMs = 12_000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
-    const readyState = sock?.ws?.readyState;
-    if (readyState === 1) return true;
+    if (sock?.ws?.isOpen === true) return true;
     await delay(250);
   }
   return false;
@@ -329,7 +328,9 @@ export async function requestPairingCodeFor(entry, phone) {
   if (!sock) throw new Error("The socket is not ready yet. Try again in a moment.");
   if (entry.registered) throw new Error("This session is already linked. Use reconnect instead.");
 
-  await waitForSocketOpen(sock);
+  if (!(await waitForSocketOpen(sock))) {
+    throw new Error("WhatsApp socket did not open in time. Try requesting a new pairing code.");
+  }
 
   const raw = await sock.requestPairingCode(phone);
   const code = raw?.match(/.{1,4}/g)?.join("-") || raw;
