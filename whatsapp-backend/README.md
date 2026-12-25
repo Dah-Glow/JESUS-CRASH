@@ -30,6 +30,7 @@ with a shared secret.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| GET | `/` | Redirect to service health |
 | GET | `/health` | Uptime, version, session counts |
 | POST | `/api/pair` | Start a pairing-code flow |
 | POST | `/api/qr` | Start a QR flow |

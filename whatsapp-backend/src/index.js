@@ -43,6 +43,10 @@ const requireSecret = (req, res, next) => {
   return next();
 };
 
+app.get("/", (_req, res) => {
+  res.redirect(302, "/health");
+});
+
 app.get("/health", (_req, res) => {
   res.json({
     ok: true,
