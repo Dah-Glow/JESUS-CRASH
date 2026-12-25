@@ -13,7 +13,6 @@ import {
   Terminal,
   User,
   Wallet,
-  Wand2,
 } from "lucide-react";
 
 export const NAV_SECTIONS = [
@@ -29,7 +28,6 @@ export const NAV_SECTIONS = [
     label: "Automation",
     items: [
       { label: "Commands", to: "/commands", icon: Terminal },
-      { label: "Command Builder", to: "/command-builder", icon: Wand2 },
       { label: "Plugins", to: "/plugins", icon: Puzzle },
       { label: "Menu Editor", to: "/menu-editor", icon: LayoutList },
     ],
@@ -53,6 +51,7 @@ export const NAV_SECTIONS = [
   },
 ];
 
+// Admins get one entry point; the admin console then has its own sidebar.
 export const ADMIN_SECTION = {
   label: "Administration",
   items: [{ label: "Admin Console", to: "/admin", icon: ShieldCheck }],

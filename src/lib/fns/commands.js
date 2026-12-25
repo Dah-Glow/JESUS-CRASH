@@ -63,6 +63,9 @@ export const saveCustomCommand = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const db = context.getBase44();
     const user = context.user;
+    if (user.role !== "admin") {
+      throw Object.assign(new Error("Only administrators can create commands."), { status: 403 });
+    }
     const { id, ...fields } = data;
 
     if (fields.response_type === "text" && !fields.response_text) {

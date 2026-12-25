@@ -41,6 +41,7 @@ function SettingsPage() {
     reaction_emoji: settings.reaction_emoji || "⚡",
     welcome_message: settings.welcome_message || "",
     goodbye_message: settings.goodbye_message || "",
+    rules: settings.rules || "",
     timezone: settings.timezone || "UTC",
     notify_connections: settings.notify_connections !== false,
     notify_coins: settings.notify_coins !== false,
@@ -177,6 +178,9 @@ function SettingsPage() {
               <div className="space-y-2">
                 <Label htmlFor="goodbye_message">Goodbye message</Label>
                 <Textarea id="goodbye_message" rows={3} maxLength={500} value={form.goodbye_message} onChange={(event) => set("goodbye_message", event.target.value)} />
+                <Label htmlFor="rules">Group rules</Label>
+                <Textarea id="rules" rows={4} maxLength={1500} value={form.rules} onChange={(event) => set("rules", event.target.value)} />
+                <p className="text-xs text-muted-foreground">Shown when a group member sends the .rules command.</p>
               </div>
             </div>
           </CardContent>

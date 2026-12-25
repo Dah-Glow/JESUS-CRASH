@@ -14,6 +14,7 @@ const settingsInput = z.object({
   reaction_emoji: z.string().trim().max(8).optional(),
   welcome_message: z.string().trim().max(500).optional(),
   goodbye_message: z.string().trim().max(500).optional(),
+  rules: z.string().trim().max(1500).optional(),
   timezone: z.string().trim().max(60),
   notify_connections: z.boolean(),
   notify_coins: z.boolean(),

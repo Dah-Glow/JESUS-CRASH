@@ -13,14 +13,31 @@ import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageHeader } from "@/components/common/PageHeader";
+import { AdminsOnly } from "@/components/admin/AdminShell";
+import { useAuth } from "@/lib/AuthContext";
 import { listCommands, saveCustomCommand } from "@/lib/fns/commands";
 
 export const Route = createFileRoute("/_authed/command-builder")({
   ssr: false,
   loader: () => listCommands(),
   head: () => ({ meta: [{ title: "Command Builder" }] }),
-  component: CommandBuilderPage,
+  component: CommandBuilderGate,
 });
+
+// Command creation is an administrator tool: regular users only ever see the
+// official catalogue on the Commands page.
+function CommandBuilderGate() {
+  const { user, isLoadingAuth } = useAuth();
+  if (isLoadingAuth) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <p className="text-sm text-muted-foreground">Checking your access…</p>
+      </div>
+    );
+  }
+  if (user?.role !== "admin") return <AdminsOnly />;
+  return <CommandBuilderPage />;
+}
 
 const EMPTY = {
   name: "",

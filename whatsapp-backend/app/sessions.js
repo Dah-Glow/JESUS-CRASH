@@ -6,11 +6,24 @@ import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
   useMultiFileAuthState as loadMultiFileAuthState,
-} from "@whiskeysockets/baileys";
+} from "baileys";
 import pino from "pino";
 import { config } from "./runtime.js";
 
 const logger = pino({ level: "silent" });
+
+// Never log a whole phone number: keep the country code and the last two
+// digits so an operator can tell sessions apart without leaking the number.
+function mask(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (digits.length < 5) return "number";
+  return `${digits.slice(0, 3)}••••${digits.slice(-2)}`;
+}
+
+function reasonName(statusCode) {
+  const entry = Object.entries(DisconnectReason).find(([, code]) => code === statusCode);
+  return entry ? entry[0] : `code ${statusCode ?? "unknown"}`;
+}
 
 // One Baileys socket per user session. Credentials live only on this host,
 // under sessions/<userId>/<ref>/ — never in the app database or public storage.
@@ -45,6 +58,7 @@ export class SessionManager {
       error: session.error || null,
       pairing_code: session.pairingCode || null,
       expires_at: session.expiresAt || null,
+      linked: Boolean(session.sock?.authState?.creds?.registered),
     };
   }
 
@@ -57,8 +71,15 @@ export class SessionManager {
       await this.cancel(existing.ref);
     }
 
-    const session = {
-      ref: randomUUID(),
+    const session = this.newSession({ userId, phone, ref: randomUUID() });
+    this.sessions.set(session.ref, session);
+    await this.connect(session, { requestCode: true });
+    return { session_ref: session.ref, phone_number: phone };
+  }
+
+  newSession({ userId, phone, ref }) {
+    return {
+      ref,
       userId,
       phone,
       status: "connecting",
@@ -70,60 +91,68 @@ export class SessionManager {
       expiresAt: null,
       retries: 0,
       closing: false,
+      connecting: false,
+      codeRequest: null,
       credentialWrites: Promise.resolve(),
       reconnectTimer: null,
       listeners: null,
     };
-    this.sessions.set(session.ref, session);
-    await this.connect(session, { requestCode: true });
-    return { session_ref: session.ref, phone_number: phone };
   }
 
   async connect(session, { requestCode = false } = {}) {
-    const dir = this.dirFor(session);
-    fs.mkdirSync(dir, { recursive: true });
+    if (session.connecting) return;
+    session.connecting = true;
 
-    const { state, saveCreds } = await loadMultiFileAuthState(dir);
-    const { version } = await fetchLatestBaileysVersion();
+    try {
+      const dir = this.dirFor(session);
+      fs.mkdirSync(dir, { recursive: true });
 
-    const sock = makeWASocket({
-      version,
-      auth: state,
-      logger,
-      // The desktop browser string is what WhatsApp expects for the
-      // "link with phone number" flow.
-      browser: Browsers.macOS("Desktop"),
-      markOnlineOnConnect: false,
-      syncFullHistory: false,
-      generateHighQualityLinkPreview: false,
-    });
+      const { state, saveCreds } = await loadMultiFileAuthState(dir);
+      const { version } = await fetchLatestBaileysVersion();
+      const registered = Boolean(state.creds?.registered);
 
-    session.sock = sock;
-    session.status = state.creds.registered ? "connecting" : "pending";
-
-    const onCredsUpdate = () => {
-      const write = session.credentialWrites.then(() => saveCreds());
-      session.credentialWrites = write.catch((error) => {
-        if (!session.closing) {
-          session.status = "error";
-          session.error = "Could not save WhatsApp session credentials.";
-          console.error(`[session ${session.ref}] credential save failed:`, error.message);
-        }
+      const sock = makeWASocket({
+        version,
+        auth: state,
+        logger,
+        // The desktop browser string is what WhatsApp expects for the
+        // "link with phone number" flow.
+        browser: Browsers.macOS("Desktop"),
+        markOnlineOnConnect: false,
+        syncFullHistory: false,
+        generateHighQualityLinkPreview: false,
       });
-      return session.credentialWrites;
-    };
-    const onConnectionUpdate = (update) => this.handleConnectionUpdate(session, update);
-    const onMessagesUpsert = (payload) =>
-      this.onMessage(session, payload).catch((error) => {
-        console.error(`[session ${session.ref}] message handling failed:`, error.message);
-      });
-    session.listeners = { sock, onCredsUpdate, onConnectionUpdate, onMessagesUpsert };
-    sock.ev.on("creds.update", onCredsUpdate);
-    sock.ev.on("connection.update", onConnectionUpdate);
-    sock.ev.on("messages.upsert", onMessagesUpsert);
 
-    if (requestCode && !state.creds.registered) {
-      await this.requestCode(session);
+      session.sock = sock;
+      session.status = registered ? "connecting" : "pending";
+
+      const onCredsUpdate = () => {
+        const write = session.credentialWrites.then(() => saveCreds());
+        session.credentialWrites = write.catch((error) => {
+          if (!session.closing) {
+            session.status = "error";
+            session.error = "Could not save WhatsApp session credentials.";
+            console.error(`[session ${session.ref}] credential save failed:`, error.message);
+          }
+        });
+        return session.credentialWrites;
+      };
+      const onConnectionUpdate = (update) => this.handleConnectionUpdate(session, update);
+      const onMessagesUpsert = (payload) =>
+        this.onMessage(session, payload).catch((error) => {
+          console.error(`[session ${session.ref}] message handling failed:`, error.message);
+        });
+
+      session.listeners = { sock, onCredsUpdate, onConnectionUpdate, onMessagesUpsert };
+      sock.ev.on("creds.update", onCredsUpdate);
+      sock.ev.on("connection.update", onConnectionUpdate);
+      sock.ev.on("messages.upsert", onMessagesUpsert);
+
+      if (requestCode && !registered) {
+        await this.requestCode(session);
+      }
+    } finally {
+      session.connecting = false;
     }
   }
 
@@ -135,47 +164,84 @@ export class SessionManager {
     while (Date.now() - started < timeoutMs) {
       if (session.closing) return false;
       if (session.sock?.ws?.isOpen) return true;
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      await new Promise((resolve) => setTimeout(resolve, 300));
     }
     return Boolean(session.sock?.ws?.isOpen);
   }
 
+  // Only ever one pairing request in flight per session: a second call
+  // invalidates the code WhatsApp already handed out.
   async requestCode(session) {
     if (session.sock?.authState?.creds?.registered) return null;
+    if (session.codeRequest) return session.codeRequest;
 
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (session.closing) return null;
-      const open = await this.waitForOpen(session, attempt === 0 ? 20000 : 8000);
-      if (!open) continue;
+    session.codeRequest = (async () => {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (session.closing) return null;
+        const open = await this.waitForOpen(session, attempt === 0 ? 20000 : 8000);
+        if (!open) continue;
 
-      try {
-        const code = await session.sock.requestPairingCode(session.phone);
-        session.pairingCode = code;
-        session.status = "pending";
-        session.error = null;
-        session.expiresAt = new Date(Date.now() + config.pairingTtlMinutes * 60_000).toISOString();
-        await this.onEvent({
-          user_id: session.userId,
-          session_ref: session.ref,
-          status: "pending",
-          message: `Pairing code ${code} generated for ${session.phone}`,
-        });
-        return code;
-      } catch (error) {
-        console.error(`[session ${session.ref}] pairing code attempt ${attempt + 1} failed:`, error.message);
-        await new Promise((resolve) => setTimeout(resolve, 1200));
+        try {
+          const code = await session.sock.requestPairingCode(session.phone);
+          session.pairingCode = code;
+          session.status = "pending";
+          session.error = null;
+          session.expiresAt = new Date(Date.now() + config.pairingTtlMinutes * 60_000).toISOString();
+          await this.onEvent({
+            user_id: session.userId,
+            session_ref: session.ref,
+            status: "pending",
+            message: `Pairing code generated for ${mask(session.phone)}`,
+          });
+          return code;
+        } catch (error) {
+          console.error(`[session ${session.ref}] pairing code attempt ${attempt + 1} failed:`, error.message);
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+        }
       }
-    }
 
-    session.status = "error";
-    session.error = "Could not generate a pairing code. Try again.";
-    await this.onEvent({
-      user_id: session.userId,
-      session_ref: session.ref,
-      status: "error",
-      message: session.error,
+      session.status = "error";
+      session.error = "Could not generate a pairing code. Try again.";
+      await this.onEvent({
+        user_id: session.userId,
+        session_ref: session.ref,
+        status: "error",
+        message: session.error,
+      });
+      throw new Error(session.error);
+    })().finally(() => {
+      session.codeRequest = null;
     });
-    throw new Error(session.error);
+
+    return session.codeRequest;
+  }
+
+  // Flush anything Baileys still has in memory to the persistent disk before a
+  // socket is replaced — losing these keys is what makes a linked device fail.
+  async flushCredentials(session) {
+    try {
+      await session.credentialWrites;
+    } catch {
+      /* already reported by the write handler */
+    }
+  }
+
+  scheduleReconnect(session, { delay, requestCode = false }) {
+    if (session.closing) return;
+    if (session.reconnectTimer) return;
+
+    session.reconnectTimer = setTimeout(async () => {
+      session.reconnectTimer = null;
+      if (session.closing || this.sessions.get(session.ref) !== session) return;
+      await this.flushCredentials(session);
+      try {
+        await this.connect(session, { requestCode });
+      } catch (error) {
+        session.status = "error";
+        session.error = "Could not reconnect the WhatsApp session.";
+        console.error(`[session ${session.ref}] reconnect failed:`, error.message);
+      }
+    }, delay);
   }
 
   async handleConnectionUpdate(session, update) {
@@ -199,51 +265,90 @@ export class SessionManager {
       return;
     }
 
-    if (connection === "close") {
-      const statusCode = lastDisconnect?.error?.output?.statusCode;
+    if (connection !== "close") return;
 
-      if (statusCode === DisconnectReason.loggedOut) {
-        session.status = "disconnected";
-        session.error = "This device was unlinked from WhatsApp.";
-        await this.closeSession(session, { removeCredentials: true });
-        this.sessions.delete(session.ref);
-        await this.onEvent({
-          user_id: session.userId,
-          session_ref: session.ref,
-          status: "disconnected",
-          message: "Device unlinked from WhatsApp",
-        });
-        return;
-      }
+    const statusCode = lastDisconnect?.error?.output?.statusCode;
+    const registered = Boolean(session.sock?.authState?.creds?.registered);
 
-      // A socket that closes while pairing invalidates the code it handed out,
-      // so the reconnect below asks for a fresh one instead of leaving the user
-      // typing a dead code.
-      const wasPairing = !session.sock?.authState?.creds?.registered;
+    // 515 (restartRequired) is what WhatsApp sends right after a device has
+    // been linked: the pairing worked, the client only has to reconnect with
+    // the credentials it just received. Deleting those credentials here is
+    // exactly what made a successful link look like a failed one.
+    if (statusCode === DisconnectReason.restartRequired) {
       session.status = "connecting";
-      session.retries += 1;
-      const delay = Math.min(30_000, 1_000 * 2 ** Math.min(session.retries, 5));
+      session.error = null;
+      await this.flushCredentials(session);
       await this.onEvent({
         user_id: session.userId,
         session_ref: session.ref,
-        status: "connecting",
-        message: `Connection lost (${statusCode ?? "unknown"}). Reconnecting.`,
+        status: "reconnect",
+        message: registered
+          ? "Device linked. Reconnecting with the saved credentials."
+          : "WhatsApp asked for a restart. Reconnecting.",
       });
-      session.reconnectTimer = setTimeout(async () => {
-        session.reconnectTimer = null;
-        if (session.closing || this.sessions.get(session.ref) !== session) return;
-        try {
-          await this.connect(session);
-          if (wasPairing && !session.sock?.authState?.creds?.registered) {
-            await this.requestCode(session).catch(() => {});
-          }
-        } catch (error) {
-          session.status = "error";
-          session.error = "Could not reconnect the WhatsApp session.";
-          console.error(`[session ${session.ref}] reconnect failed:`, error.message);
-        }
-      }, delay);
+      this.scheduleReconnect(session, { delay: 400, requestCode: !registered });
+      return;
     }
+
+    if (statusCode === DisconnectReason.loggedOut) {
+      session.status = "disconnected";
+      session.error = "This device was unlinked from WhatsApp.";
+      await this.closeSession(session, { removeCredentials: true });
+      this.sessions.delete(session.ref);
+      await this.onEvent({
+        user_id: session.userId,
+        session_ref: session.ref,
+        status: "disconnected",
+        message: "Device unlinked from WhatsApp",
+      });
+      return;
+    }
+
+    if (
+      statusCode === DisconnectReason.forbidden ||
+      statusCode === DisconnectReason.multideviceMismatch ||
+      statusCode === DisconnectReason.badSession
+    ) {
+      session.status = "error";
+      session.error = `WhatsApp refused this session (${reasonName(statusCode)}). Link the device again.`;
+      await this.closeSession(session, { removeCredentials: true });
+      this.sessions.delete(session.ref);
+      await this.onEvent({
+        user_id: session.userId,
+        session_ref: session.ref,
+        status: "error",
+        message: session.error,
+      });
+      return;
+    }
+
+    if (statusCode === DisconnectReason.connectionReplaced || statusCode === DisconnectReason.conflict) {
+      session.status = "disconnected";
+      session.error = "Another WhatsApp client took over this session.";
+      await this.closeSession(session);
+      await this.onEvent({
+        user_id: session.userId,
+        session_ref: session.ref,
+        status: "disconnected",
+        message: session.error,
+      });
+      return;
+    }
+
+    // Anything else is a transient drop: back off, reconnect, and only ask for
+    // a fresh code when the pairing never completed (the old code is dead once
+    // its socket closes).
+    session.status = "connecting";
+    session.retries += 1;
+    const delay = Math.min(30_000, 1_000 * 2 ** Math.min(session.retries, 5));
+    await this.flushCredentials(session);
+    await this.onEvent({
+      user_id: session.userId,
+      session_ref: session.ref,
+      status: "reconnect",
+      message: `Connection lost (${reasonName(statusCode)}). Reconnecting.`,
+    });
+    this.scheduleReconnect(session, { delay, requestCode: !registered });
   }
 
   async closeSession(session, { logout = false, removeCredentials = false } = {}) {
@@ -263,9 +368,9 @@ export class SessionManager {
         }
       }
 
-      sock.ev.off("creds.update", onCredsUpdate);
-      sock.ev.off("connection.update", onConnectionUpdate);
-      sock.ev.off("messages.upsert", onMessagesUpsert);
+      if (onCredsUpdate) sock.ev.off("creds.update", onCredsUpdate);
+      if (onConnectionUpdate) sock.ev.off("connection.update", onConnectionUpdate);
+      if (onMessagesUpsert) sock.ev.off("messages.upsert", onMessagesUpsert);
       try {
         sock.end(undefined);
       } catch {
@@ -273,7 +378,7 @@ export class SessionManager {
       }
     }
 
-    await session.credentialWrites;
+    await this.flushCredentials(session);
     if (removeCredentials) {
       fs.rmSync(this.dirFor(session), { recursive: true, force: true });
     }
@@ -319,23 +424,7 @@ export class SessionManager {
       for (const ref of fs.readdirSync(userDir)) {
         const dir = path.join(userDir, ref);
         if (!fs.existsSync(path.join(dir, "creds.json"))) continue;
-        const session = {
-          ref,
-          userId,
-          phone: null,
-          status: "connecting",
-          sock: null,
-          deviceName: null,
-          lastConnectedAt: null,
-          error: null,
-          pairingCode: null,
-          expiresAt: null,
-          retries: 0,
-          closing: false,
-          credentialWrites: Promise.resolve(),
-          reconnectTimer: null,
-          listeners: null,
-        };
+        const session = this.newSession({ userId, ref, phone: null });
         this.sessions.set(ref, session);
         try {
           await this.connect(session);

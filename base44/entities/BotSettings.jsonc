@@ -48,6 +48,9 @@
     "goodbye_message": {
       "type": "string"
     },
+    "rules": {
+      "type": "string"
+    },
     "timezone": {
       "type": "string",
       "default": "UTC"

@@ -1,23 +1,18 @@
 import { useMemo, useState } from "react";
-import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, Loader2, Search, Terminal, Trash2, Wand2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AlertTriangle, Loader2, Search, Terminal } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { PageHeader } from "@/components/common/PageHeader";
 import { StatCard } from "@/components/common/StatCard";
 import { EmptyState } from "@/components/common/EmptyState";
-import {
-  deleteCustomCommand,
-  listCommands,
-  toggleCatalogCommand,
-  toggleCustomCommand,
-} from "@/lib/fns/commands";
+import { listCommands, toggleCatalogCommand } from "@/lib/fns/commands";
 
 export const Route = createFileRoute("/_authed/commands")({
   ssr: false,
@@ -32,8 +27,6 @@ function CommandsPage() {
   const data = Route.useLoaderData();
   const router = useRouter();
   const toggleCatalog = useServerFn(toggleCatalogCommand);
-  const toggleCustom = useServerFn(toggleCustomCommand);
-  const removeCustom = useServerFn(deleteCustomCommand);
 
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
@@ -72,16 +65,8 @@ function CommandsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Commands"
-        description="Turn built-in commands on or off, and manage the commands you created."
+        description="Every command your bot answers to. Turn one off and it stops replying in WhatsApp immediately."
         eyebrow="Automation"
-        actions={
-          <Button asChild className="btn-gradient">
-            <Link to="/command-builder">
-              <Wand2 className="h-4 w-4" />
-              Build a command
-            </Link>
-          </Button>
-        }
       />
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -99,8 +84,7 @@ function CommandsPage() {
 
       <Tabs defaultValue="catalog" className="space-y-4">
         <TabsList>
-          <TabsTrigger value="catalog">Built-in</TabsTrigger>
-          <TabsTrigger value="custom">My commands</TabsTrigger>
+          <TabsTrigger value="catalog">Available</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>
 
@@ -171,72 +155,6 @@ function CommandsPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="custom" className="space-y-4">
-          {data.custom?.length ? (
-            <Card className="surface">
-              <CardContent className="divide-y divide-border/60 p-0">
-                {data.custom.map((command) => (
-                  <div key={command.id} className="flex flex-wrap items-center gap-3 p-4">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="font-mono text-sm font-semibold">
-                          {command.prefix}
-                          {command.name}
-                        </p>
-                        <Badge variant="secondary" className="capitalize">
-                          {command.category}
-                        </Badge>
-                        <Badge variant="outline" className="capitalize">
-                          {command.response_type}
-                        </Badge>
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-                        {command.response_type === "reaction"
-                          ? `Reacts with ${command.reaction_emoji}`
-                          : command.response_type === "image"
-                            ? command.response_image_url
-                            : command.response_text}
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">Used {command.usage_count ?? 0} times</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Switch
-                        checked={Boolean(command.enabled)}
-                        disabled={busy !== ""}
-                        onCheckedChange={(next) => run(`custom:${command.id}`, toggleCustom, { id: command.id, enabled: next })}
-                      />
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        disabled={busy !== ""}
-                        onClick={() => run(`delete:${command.id}`, removeCustom, { id: command.id })}
-                        aria-label={`Delete ${command.name}`}
-                      >
-                        {busy === `delete:${command.id}` ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        )}
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
-          ) : (
-            <EmptyState
-              icon={Wand2}
-              title="No custom commands yet"
-              description="Create a command that replies with your own text, image or reaction."
-              action={
-                <Button asChild className="btn-gradient">
-                  <Link to="/command-builder">Open the builder</Link>
-                </Button>
-              }
-            />
-          )}
-        </TabsContent>
-
         <TabsContent value="history">
           <Card className="surface">
             <CardContent className="p-0">
@@ -258,7 +176,11 @@ function CommandsPage() {
                 </div>
               ) : (
                 <div className="p-6">
-                  <EmptyState icon={Terminal} title="No executions yet" description="Command runs appear here once your bot answers in WhatsApp." />
+                  <EmptyState
+                    icon={Terminal}
+                    title="No executions yet"
+                    description="Command runs appear here once your bot answers in WhatsApp."
+                  />
                 </div>
               )}
             </CardContent>
