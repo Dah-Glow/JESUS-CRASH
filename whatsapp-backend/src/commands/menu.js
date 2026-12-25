@@ -57,7 +57,7 @@ function buildMenuText({ menu, commands, ctx }) {
   const ramUsage = (process.memoryUsage().heapUsed / 1024 / 1024).toFixed(1);
   const totalRam = (os.totalmem() / 1024 / 1024).toFixed(0);
 
-  let text = `╭───〔 *${botName} MENU* 〕───⬣
+  let text = `╭───〔 *${botName} * 〕───⬣
 │ 🤖 Bot de: *${ownerName}*
 │ 💬 User: *${ctx.pushname || "User"}*
 │ ⏱️ Uptime: *${uptimeText()}*
