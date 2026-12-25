@@ -3,7 +3,10 @@ import { secrets } from "base44:runtime";
 // Talks to the external persistent Node.js (Baileys) service.
 // The service is the only place a WhatsApp socket can live: Base44 server code is
 // request-scoped and cannot hold an always-on connection.
-const TIMEOUT_MS = 12000;
+//
+// Every call here is short on purpose: the backend accepts a connection job and
+// answers immediately, so a slow WhatsApp handshake can never make Base44 time out.
+const DEFAULT_TIMEOUT_MS = 12000;
 
 export function backendConfig() {
   const url = (secrets.get("WHATSAPP_BACKEND_URL") || "").replace(/\/+$/, "");
@@ -15,15 +18,22 @@ export const BACKEND_CONTRACT = {
   auth: "x-api-key: WHATSAPP_BACKEND_KEY",
   endpoints: [
     { method: "GET", path: "/health", description: "Service health and live session count" },
-    { method: "POST", path: "/sessions/pair", body: { user_id: "string", phone_number: "E.164 digits", country_code: "string" }, description: "Start a Baileys socket and return a real pairing code" },
-    { method: "GET", path: "/sessions/:sessionRef", description: "Live connection state for one user session" },
-    { method: "POST", path: "/sessions/:sessionRef/reconnect", description: "Re-establish the socket" },
-    { method: "POST", path: "/sessions/:sessionRef/disconnect", description: "Log out and clear the socket" },
-    { method: "DELETE", path: "/sessions/:sessionRef", description: "Cancel a pending pairing" },
+    {
+      method: "POST",
+      path: "/sessions/connect",
+      body: { user_id: "string", method: "qr | pair", phone_number: "E.164 digits (pair only)", country_code: "string" },
+      description: "Accepts a connection job and answers 202 immediately",
+    },
+    { method: "GET", path: "/sessions/:ref?user_id=", description: "Live job state, QR image and pairing code" },
+    { method: "GET", path: "/sessions/:ref/qr?user_id=", description: "Current scannable QR code" },
+    { method: "POST", path: "/sessions/:ref/qr/refresh", description: "New socket and a fresh QR code" },
+    { method: "POST", path: "/sessions/:ref/reconnect", description: "Re-establish the socket" },
+    { method: "POST", path: "/sessions/:ref/disconnect", description: "Log out and clear the socket" },
+    { method: "POST", path: "/sessions/:ref/cancel", description: "Cancel an unfinished attempt" },
   ],
 };
 
-async function request(path, { method = "GET", body } = {}) {
+async function request(path, { method = "GET", body, timeout = DEFAULT_TIMEOUT_MS } = {}) {
   const { url, key, configured } = backendConfig();
   if (!configured) {
     return {
@@ -34,7 +44,7 @@ async function request(path, { method = "GET", body } = {}) {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(`${url}${path}`, {
       method,
@@ -54,7 +64,7 @@ async function request(path, { method = "GET", body } = {}) {
         status: response.status,
       };
     }
-    return { ok: true, data: payload };
+    return { ok: true, status: response.status, data: payload };
   } catch (error) {
     const aborted = error?.name === "AbortError";
     return {
@@ -67,11 +77,19 @@ async function request(path, { method = "GET", body } = {}) {
   }
 }
 
+const q = (value) => encodeURIComponent(String(value || ""));
+
 export const backend = {
-  health: () => request("/health"),
-  requestPairing: (payload) => request("/sessions/pair", { method: "POST", body: payload }),
-  status: (sessionRef) => request(`/sessions/${encodeURIComponent(sessionRef)}`),
-  reconnect: (sessionRef) => request(`/sessions/${encodeURIComponent(sessionRef)}/reconnect`, { method: "POST" }),
-  disconnect: (sessionRef) => request(`/sessions/${encodeURIComponent(sessionRef)}/disconnect`, { method: "POST" }),
-  cancel: (sessionRef) => request(`/sessions/${encodeURIComponent(sessionRef)}`, { method: "DELETE" }),
+  health: () => request("/health", { timeout: 8000 }),
+  connect: (payload) => request("/sessions/connect", { method: "POST", body: payload, timeout: 10000 }),
+  status: (sessionRef, userId) => request(`/sessions/${q(sessionRef)}?user_id=${q(userId)}`, { timeout: 8000 }),
+  qr: (sessionRef, userId) => request(`/sessions/${q(sessionRef)}/qr?user_id=${q(userId)}`, { timeout: 8000 }),
+  refreshQr: (sessionRef, userId) =>
+    request(`/sessions/${q(sessionRef)}/qr/refresh`, { method: "POST", body: { user_id: userId }, timeout: 10000 }),
+  reconnect: (sessionRef, userId) =>
+    request(`/sessions/${q(sessionRef)}/reconnect`, { method: "POST", body: { user_id: userId }, timeout: 10000 }),
+  disconnect: (sessionRef, userId) =>
+    request(`/sessions/${q(sessionRef)}/disconnect`, { method: "POST", body: { user_id: userId }, timeout: 10000 }),
+  cancel: (sessionRef, userId) =>
+    request(`/sessions/${q(sessionRef)}/cancel`, { method: "POST", body: { user_id: userId }, timeout: 8000 }),
 };

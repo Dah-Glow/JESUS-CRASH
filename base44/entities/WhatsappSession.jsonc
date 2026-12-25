@@ -14,6 +14,21 @@
     "country_code": {
       "type": "string"
     },
+    "auth_method": {
+      "type": "string",
+      "enum": [
+        "qr",
+        "pair"
+      ],
+      "enumColors": [
+        "purple",
+        "blue"
+      ],
+      "default": "pair"
+    },
+    "job_id": {
+      "type": "string"
+    },
     "status": {
       "type": "string",
       "enum": [
@@ -68,8 +83,7 @@
     }
   },
   "required": [
-    "user_id",
-    "phone_number"
+    "user_id"
   ],
   "rls": {
     "read": {

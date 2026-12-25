@@ -82,7 +82,9 @@ function SessionsPage() {
                       <Smartphone className="h-5 w-5" />
                     </span>
                     <div>
-                      <p className="font-heading text-sm font-semibold">{session.phone_number}</p>
+                      <p className="font-heading text-sm font-semibold">
+                        {session.phone_number ? `+${session.phone_number}` : "Pending link"}
+                      </p>
                       <p className="text-xs text-muted-foreground">{session.device_name || "WhatsApp device"}</p>
                     </div>
                   </div>

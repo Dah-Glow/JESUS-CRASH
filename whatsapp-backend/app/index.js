@@ -20,7 +20,7 @@ app.use((req, res, next) => {
 // --- Simple in-memory rate limit --------------------------------------------
 const hits = new Map();
 const WINDOW_MS = 60_000;
-const MAX_HITS = 120;
+const MAX_HITS = 240;
 app.use((req, res, next) => {
   const key = req.ip || "unknown";
   const now = Date.now();
@@ -35,6 +35,27 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+// --- Per-user protection against duplicate connection requests --------------
+const connectAttempts = new Map();
+function connectLimit(userId) {
+  const now = Date.now();
+  const entry = connectAttempts.get(userId) || { at: 0, count: 0, windowStart: now };
+  if (now - entry.windowStart > 10 * 60_000) {
+    entry.count = 0;
+    entry.windowStart = now;
+  }
+  if (now - entry.at < 5000) {
+    return { ok: false, retry_after: Math.ceil((5000 - (now - entry.at)) / 1000) };
+  }
+  if (entry.count >= 10) {
+    return { ok: false, retry_after: Math.ceil((entry.windowStart + 10 * 60_000 - now) / 1000) };
+  }
+  entry.at = now;
+  entry.count += 1;
+  connectAttempts.set(userId, entry);
+  return { ok: true };
+}
 
 const manager = new SessionManager({
   onMessage: createMessageHandler(),
@@ -56,55 +77,111 @@ function normalizePhone(raw, countryCode) {
   return `${dial}${digits.replace(/^0+/, "")}`;
 }
 
+// Session routes are session-specific AND owner-specific: a session reference
+// is useless without the user id it was created for.
+function ownedSession(req, res) {
+  const session = manager.get(req.params.ref);
+  if (!session) {
+    res.status(404).json({ error: "NOT_FOUND", message: "No live session for that reference." });
+    return null;
+  }
+  const userId = String(req.query?.user_id || req.body?.user_id || "");
+  if (!userId || userId !== session.userId) {
+    res.status(403).json({ error: "FORBIDDEN", message: "That session belongs to another account." });
+    return null;
+  }
+  return session;
+}
+
 app.get("/health", (req, res) => {
   res.json({
     ok: true,
     service: "jesus-crash-v2-whatsapp",
+    version: "2.1.0",
     uptime_seconds: Math.round(process.uptime()),
     sessions_total: manager.sessions.size,
     sessions_connected: manager.liveCount(),
   });
 });
 
-app.post("/sessions/pair", async (req, res, next) => {
+// --- Start a connection job. Always answers immediately (202). --------------
+async function handleConnect(req, res, next, forcedMethod) {
   try {
     const userId = String(req.body?.user_id || "");
-    const phone = normalizePhone(req.body?.phone_number, req.body?.country_code);
+    const method = forcedMethod || (req.body?.method === "pair" ? "pair" : "qr");
     if (!userId) return res.status(400).json({ error: "BAD_REQUEST", message: "user_id is required." });
-    if (!PHONE.test(phone)) {
-      return res
-        .status(400)
-        .json({ error: "BAD_PHONE", message: "Enter the number in full international format without the plus sign." });
+
+    const limit = connectLimit(userId);
+    if (!limit.ok) {
+      return res.status(429).json({
+        error: "RATE_LIMITED",
+        message: `Too many connection attempts. Try again in ${limit.retry_after}s.`,
+        retry_after: limit.retry_after,
+      });
     }
 
-    const result = await manager.startPairing({ userId, phone });
+    let phone = null;
+    if (method === "pair") {
+      phone = normalizePhone(req.body?.phone_number, req.body?.country_code);
+      if (!PHONE.test(phone)) {
+        return res
+          .status(400)
+          .json({ error: "BAD_PHONE", message: "Enter the number in full international format without the plus sign." });
+      }
+    }
+
+    const result = await manager.start({ userId, phone, method });
     if (result.error) return res.status(409).json({ error: result.error, message: result.message });
 
-    const state = manager.status(result.session_ref);
     base44.invalidate(userId);
-    return res.json({
-      session_ref: result.session_ref,
-      phone_number: phone,
-      pairing_code: state?.pairing_code || null,
-      expires_at: state?.expires_at || null,
-      status: state?.status || "pending",
-    });
+    return res.status(202).json({ accepted: true, ...result });
+  } catch (error) {
+    next(error);
+  }
+}
+
+app.post("/sessions/connect", (req, res, next) => handleConnect(req, res, next));
+
+// Legacy alias kept for older deployments of the dashboard.
+app.post("/sessions/pair", (req, res, next) => handleConnect(req, res, next, "pair"));
+
+app.get("/sessions/:ref", (req, res) => {
+  const session = ownedSession(req, res);
+  if (!session) return;
+  res.json(manager.status(req.params.ref));
+});
+
+app.get("/sessions/:ref/qr", (req, res) => {
+  const session = ownedSession(req, res);
+  if (!session) return;
+  const state = manager.status(req.params.ref);
+  if (!state?.qr_image) {
+    return res.status(404).json({ error: "QR_NOT_READY", message: "No QR code is ready yet. Try again in a moment." });
+  }
+  res.json({ qr_image: state.qr_image, qr_expires_at: state.qr_expires_at, status: state.status });
+});
+
+app.post("/sessions/:ref/qr/refresh", async (req, res, next) => {
+  try {
+    const session = ownedSession(req, res);
+    if (!session) return;
+    const result = await manager.refreshQr(req.params.ref);
+    if (result.error) {
+      return res.status(result.error === "ALREADY_CONNECTED" ? 409 : 404).json({ error: result.error, message: result.message });
+    }
+    return res.status(202).json({ accepted: true, status: manager.status(req.params.ref) });
   } catch (error) {
     next(error);
   }
 });
 
-app.get("/sessions/:ref", (req, res) => {
-  const state = manager.status(req.params.ref);
-  if (!state) return res.status(404).json({ error: "NOT_FOUND", message: "No live session for that reference." });
-  res.json(state);
-});
-
 app.post("/sessions/:ref/reconnect", async (req, res, next) => {
   try {
+    const session = ownedSession(req, res);
+    if (!session) return;
     const result = await manager.reconnect(req.params.ref);
     if (result.error) return res.status(404).json({ error: result.error, message: "No live session for that reference." });
-    res.json({ ok: true, status: manager.status(req.params.ref) });
+    return res.status(202).json({ accepted: true, status: manager.status(req.params.ref) });
   } catch (error) {
     next(error);
   }
@@ -112,6 +189,8 @@ app.post("/sessions/:ref/reconnect", async (req, res, next) => {
 
 app.post("/sessions/:ref/disconnect", async (req, res, next) => {
   try {
+    const session = ownedSession(req, res);
+    if (!session) return;
     const result = await manager.disconnect(req.params.ref);
     if (result.error) return res.status(404).json({ error: result.error, message: "No live session for that reference." });
     res.json({ ok: true });
@@ -120,8 +199,21 @@ app.post("/sessions/:ref/disconnect", async (req, res, next) => {
   }
 });
 
+app.post("/sessions/:ref/cancel", async (req, res, next) => {
+  try {
+    const session = ownedSession(req, res);
+    if (!session) return;
+    await manager.cancel(req.params.ref);
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.delete("/sessions/:ref", async (req, res, next) => {
   try {
+    const session = ownedSession(req, res);
+    if (!session) return;
     await manager.cancel(req.params.ref);
     res.json({ ok: true });
   } catch (error) {

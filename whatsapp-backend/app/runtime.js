@@ -18,6 +18,9 @@ export const config = {
   apiKey: required("WHATSAPP_BACKEND_KEY"),
   sessionsDir: process.env.SESSIONS_DIR || "./sessions",
   pairingTtlMinutes: Number(process.env.PAIRING_TTL_MINUTES || 20),
+  // WhatsApp rotates its QR payload every ~20s; the dashboard counts down to
+  // this and offers a refresh.
+  qrTtlSeconds: Number(process.env.QR_TTL_SECONDS || 45),
 };
 
 // The app owns the database; this service never touches it directly.
