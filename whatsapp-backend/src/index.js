@@ -10,6 +10,8 @@ import qrRouter from "./routes/qr.js";
 import sessionsRouter from "./routes/sessions.js";
 import configRouter from "./routes/config.js";
 
+process.umask(0o077);
+
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", true);

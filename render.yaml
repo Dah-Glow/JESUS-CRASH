@@ -8,14 +8,14 @@ services:
     startCommand: npm start
     healthCheckPath: /health
     envVars:
-      - key: BASE44_APP_URL
+      - key: DASHBOARD_URL
+        value: https://convivial-pulse-bot-flow.base44.app
+      - key: KNIGHTFLOW_SECRET
         sync: false
-      - key: WHATSAPP_BACKEND_KEY
-        sync: false
-      - key: SESSIONS_DIR
+      - key: SESSION_DIR
         value: /var/data/sessions
-      - key: PAIRING_TTL_MINUTES
-        value: "20"
+      - key: BACKUP_DIR
+        value: /var/data/backups
     disk:
       name: whatsapp-sessions
       mountPath: /var/data

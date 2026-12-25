@@ -17,11 +17,11 @@ with a shared secret.
 1. Create a **Web Service** from this folder (`whatsapp-backend`).
    - Build command: `npm install`
    - Start command: `npm start`
-2. Add a **persistent disk** mounted at `/data` (1 GB is plenty).
+2. Add a **persistent disk** mounted at `/var/data` (1 GB is plenty).
 3. Environment:
    - `KNIGHTFLOW_SECRET` — long random string (must match the dashboard secret)
-   - `SESSION_DIR=/data/sessions`
-   - `BACKUP_DIR=/data/backups`
+   - `SESSION_DIR=/var/data/sessions`
+   - `BACKUP_DIR=/var/data/backups`
    - `BACKUP_KEY` — optional, 32+ characters, enables encrypted backups
 4. Deploy, then copy the public URL into the dashboard's `WHATSAPP_BACKEND_URL` secret
    and the same `KNIGHTFLOW_SECRET` into `WHATSAPP_BACKEND_SECRET`.

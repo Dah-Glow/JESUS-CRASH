@@ -3,8 +3,8 @@ import "dotenv/config";
 export const config = {
   port: Number(process.env.PORT || 8080),
   secret: process.env.KNIGHTFLOW_SECRET || process.env.WHATSAPP_BACKEND_SECRET || "",
-  dataDir: process.env.SESSION_DIR || "/data/sessions",
-  backupDir: process.env.BACKUP_DIR || "/data/backups",
+  dataDir: process.env.SESSION_DIR || "/var/data/sessions",
+  backupDir: process.env.BACKUP_DIR || "/var/data/backups",
   backupKey: process.env.BACKUP_KEY || "",
   version: "1.0.0",
   mega: {

@@ -8,12 +8,15 @@ const SECRET = process.env.KNIGHTFLOW_SECRET || process.env.WHATSAPP_BACKEND_SEC
 export async function report(payload) {
   if (!DASHBOARD_URL || !SECRET) return;
   try {
-    await fetch(`${DASHBOARD_URL}/api/public-routes/backend-report`, {
+    const response = await fetch(`${DASHBOARD_URL}/api/public-routes/backend-report`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-knightflow-secret": SECRET },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(8000),
     });
+    if (!response.ok) {
+      logger.warn("dashboard report rejected", { status: response.status, type: payload.type });
+    }
   } catch (error) {
     logger.warn("dashboard report failed", { error: error.message });
   }
