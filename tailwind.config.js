@@ -46,34 +46,6 @@ export default {
   			border: 'hsl(var(--border))',
   			input: 'hsl(var(--input))',
   			ring: 'hsl(var(--ring))',
-  			grape: {
-  				DEFAULT: 'hsl(var(--grape))',
-  				foreground: 'hsl(var(--primary-foreground))'
-  			},
-  			aqua: {
-  				DEFAULT: 'hsl(var(--aqua))',
-  				foreground: 'hsl(var(--accent-foreground))'
-  			},
-  			magenta: {
-  				DEFAULT: 'hsl(var(--magenta))',
-  				foreground: 'hsl(var(--primary-foreground))'
-  			},
-  			azure: {
-  				DEFAULT: 'hsl(var(--azure))',
-  				foreground: 'hsl(var(--primary-foreground))'
-  			},
-  			success: {
-  				DEFAULT: 'hsl(var(--success))',
-  				foreground: 'hsl(var(--primary-foreground))'
-  			},
-  			warning: {
-  				DEFAULT: 'hsl(var(--warning))',
-  				foreground: 'hsl(var(--accent-foreground))'
-  			},
-  			info: {
-  				DEFAULT: 'hsl(var(--info))',
-  				foreground: 'hsl(var(--primary-foreground))'
-  			},
   			chart: {
   				'1': 'hsl(var(--chart-1))',
   				'2': 'hsl(var(--chart-2))',

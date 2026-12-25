@@ -1,0 +1,127 @@
+{
+  "name": "WhatsAppSession",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "session_key": {
+      "type": "string"
+    },
+    "method": {
+      "type": "string",
+      "enum": [
+        "qr",
+        "pairing"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ]
+    },
+    "phone_number": {
+      "type": "string"
+    },
+    "phone_masked": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "initializing",
+        "waiting_qr",
+        "waiting_pairing",
+        "connecting",
+        "connected",
+        "reconnecting",
+        "disconnected",
+        "failed"
+      ],
+      "enumColors": [
+        "gray",
+        "yellow",
+        "yellow",
+        "blue",
+        "green",
+        "yellow",
+        "gray",
+        "red"
+      ],
+      "default": "initializing"
+    },
+    "health": {
+      "type": "string",
+      "enum": [
+        "good",
+        "degraded",
+        "poor"
+      ],
+      "enumColors": [
+        "green",
+        "yellow",
+        "red"
+      ],
+      "default": "good"
+    },
+    "last_seen_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "connected_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_error": {
+      "type": "string"
+    },
+    "execution_count": {
+      "type": "number",
+      "default": 0
+    }
+  },
+  "required": [
+    "name",
+    "session_key"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

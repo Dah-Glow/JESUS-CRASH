@@ -1,0 +1,94 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { secrets } from "base44:runtime";
+import { verifyCaller } from "@/lib/auth-middleware";
+
+// Receives execution and connection reports from the persistent WhatsApp backend.
+// Authenticated by the shared backend secret, so no user token is involved.
+function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let out = 0;
+  for (let i = 0; i < a.length; i += 1) out |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return out === 0;
+}
+
+const verify = async ({ request }) => {
+  const expected = secrets.get("WHATSAPP_BACKEND_SECRET");
+  const provided = request.headers.get("x-knightflow-secret") || "";
+  if (!expected || !safeEqual(provided, expected)) return null;
+  return { service: "whatsapp-backend" };
+};
+
+export const Route = createFileRoute("/api/public-routes/backend-report")({
+  server: {
+    middleware: [verifyCaller(verify)],
+    handlers: {
+      POST: async ({ request, context }) => {
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body !== "object") {
+          return Response.json({ error: "Invalid payload" }, { status: 400 });
+        }
+
+        const userId = typeof body.userId === "string" ? body.userId : "";
+        if (!userId) return Response.json({ error: "userId required" }, { status: 400 });
+
+        const db = context.getBase44().asServiceRole;
+
+        try {
+          if (body.type === "execution") {
+            const command = String(body.command || "").slice(0, 40);
+            if (!command) return Response.json({ error: "command required" }, { status: 400 });
+
+            await db.entities.CommandExecution.create({
+              user_id: userId,
+              session_id: String(body.sessionKey || ""),
+              session_name: String(body.sessionName || "").slice(0, 80),
+              command,
+              status: body.status === "failed" ? "failed" : "success",
+              latency_ms: Number(body.latencyMs) || 0,
+              output: String(body.output || "").slice(0, 400),
+              chat_type: body.chatType === "group" ? "group" : "private",
+              created_by_id: userId,
+            });
+
+            await db.entities.Command.updateMany({ name: command }, { $inc: { execution_count: 1 } });
+            if (body.sessionKey) {
+              await db.entities.WhatsAppSession.updateMany(
+                { session_key: String(body.sessionKey) },
+                { $inc: { execution_count: 1 } },
+              );
+            }
+            return Response.json({ ok: true });
+          }
+
+          if (body.type === "connection") {
+            const status = String(body.status || "info").slice(0, 40);
+            await db.entities.SessionEvent.create({
+              session_id: String(body.sessionKey || ""),
+              session_name: String(body.sessionName || "").slice(0, 80),
+              type: "connection",
+              message: String(body.message || `Session ${status}`).slice(0, 300),
+              level: status === "failed" ? "error" : status === "reconnecting" ? "warning" : "info",
+              created_by_id: userId,
+            });
+
+            if (status === "connected") {
+              await db.entities.Notification.create({
+                user_id: userId,
+                title: "WhatsApp session connected",
+                message: `${String(body.sessionName || "Your session")} is live.`,
+                type: "connection",
+                read: false,
+                created_by_id: userId,
+              });
+            }
+            return Response.json({ ok: true });
+          }
+
+          return Response.json({ error: "Unknown report type" }, { status: 400 });
+        } catch (error) {
+          return Response.json({ error: error?.message || "Report failed" }, { status: 500 });
+        }
+      },
+    },
+  },
+});
