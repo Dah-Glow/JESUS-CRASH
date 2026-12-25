@@ -90,7 +90,9 @@ export class SessionManager {
       version,
       auth: state,
       logger,
-      browser: Browsers.ubuntu("Chrome"),
+      // The desktop browser string is what WhatsApp expects for the
+      // "link with phone number" flow.
+      browser: Browsers.macOS("Desktop"),
       markOnlineOnConnect: false,
       syncFullHistory: false,
       generateHighQualityLinkPreview: false,
@@ -125,31 +127,55 @@ export class SessionManager {
     }
   }
 
+  // Baileys refuses a pairing request until the socket's websocket is open,
+  // so wait for it instead of firing the request at a socket that is still
+  // handshaking (that is what produced unusable codes).
+  async waitForOpen(session, timeoutMs = 20000) {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+      if (session.closing) return false;
+      if (session.sock?.ws?.isOpen) return true;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    return Boolean(session.sock?.ws?.isOpen);
+  }
+
   async requestCode(session) {
-    // The socket needs its websocket open before a pairing code can be requested.
-    for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (session.sock?.authState?.creds?.registered) return null;
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (session.closing) return null;
+      const open = await this.waitForOpen(session, attempt === 0 ? 20000 : 8000);
+      if (!open) continue;
+
       try {
         const code = await session.sock.requestPairingCode(session.phone);
         session.pairingCode = code;
         session.status = "pending";
+        session.error = null;
         session.expiresAt = new Date(Date.now() + config.pairingTtlMinutes * 60_000).toISOString();
         await this.onEvent({
           user_id: session.userId,
           session_ref: session.ref,
           status: "pending",
-          message: "Pairing code generated",
+          message: `Pairing code ${code} generated for ${session.phone}`,
         });
         return code;
-      } catch {
-        if (attempt === 3) {
-          session.status = "error";
-          session.error = "Could not generate a pairing code. Try again.";
-          throw new Error(session.error);
-        }
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+      } catch (error) {
+        console.error(`[session ${session.ref}] pairing code attempt ${attempt + 1} failed:`, error.message);
+        await new Promise((resolve) => setTimeout(resolve, 1200));
       }
     }
-    return null;
+
+    session.status = "error";
+    session.error = "Could not generate a pairing code. Try again.";
+    await this.onEvent({
+      user_id: session.userId,
+      session_ref: session.ref,
+      status: "error",
+      message: session.error,
+    });
+    throw new Error(session.error);
   }
 
   async handleConnectionUpdate(session, update) {
@@ -190,6 +216,10 @@ export class SessionManager {
         return;
       }
 
+      // A socket that closes while pairing invalidates the code it handed out,
+      // so the reconnect below asks for a fresh one instead of leaving the user
+      // typing a dead code.
+      const wasPairing = !session.sock?.authState?.creds?.registered;
       session.status = "connecting";
       session.retries += 1;
       const delay = Math.min(30_000, 1_000 * 2 ** Math.min(session.retries, 5));
@@ -199,14 +229,19 @@ export class SessionManager {
         status: "connecting",
         message: `Connection lost (${statusCode ?? "unknown"}). Reconnecting.`,
       });
-      session.reconnectTimer = setTimeout(() => {
+      session.reconnectTimer = setTimeout(async () => {
         session.reconnectTimer = null;
         if (session.closing || this.sessions.get(session.ref) !== session) return;
-        this.connect(session).catch((error) => {
+        try {
+          await this.connect(session);
+          if (wasPairing && !session.sock?.authState?.creds?.registered) {
+            await this.requestCode(session).catch(() => {});
+          }
+        } catch (error) {
           session.status = "error";
           session.error = "Could not reconnect the WhatsApp session.";
           console.error(`[session ${session.ref}] reconnect failed:`, error.message);
-        });
+        }
       }, delay);
     }
   }
