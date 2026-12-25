@@ -30,7 +30,7 @@ export function SidebarNav({ collapsed = false, isAdmin = false, onNavigate }) {
                   onClick={onNavigate}
                   data-active={active}
                   title={collapsed ? item.label : undefined}
-                  className={cn("nav-item", collapsed ? "justify-center px-0")}
+                  className={cn("nav-item", collapsed && "justify-center px-0")}
                 >
                   <Icon className={cn("h-[18px] w-[18px] shrink-0", active && "text-aqua")} aria-hidden="true" />
                   {!collapsed && <span className="truncate">{item.label}</span>}
