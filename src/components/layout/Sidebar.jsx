@@ -30,7 +30,7 @@ export function SidebarNav({ collapsed = false, isAdmin = false, onNavigate }) {
                   onClick={onNavigate}
                   data-active={active}
                   title={collapsed ? item.label : undefined}
-                  className={cn("nav-item", collapsed && "justify-center px-0")}
+                  className={cn("nav-item", collapsed ? "justify-center px-0")}
                 >
                   <Icon className={cn("h-[18px] w-[18px] shrink-0", active && "text-aqua")} aria-hidden="true" />
                   {!collapsed && <span className="truncate">{item.label}</span>}
@@ -56,11 +56,11 @@ export function Sidebar({ collapsed, onToggle, isAdmin }) {
     >
       <div className={cn("flex h-16 items-center border-b border-border/70 px-4", collapsed && "justify-center px-0")}>
         {collapsed ? (
-          <Link to="/" aria-label="Jesus Crash V2 home">
+          <Link to="/dashboard" aria-label="Jesus Crash V2 home">
             <BrandMark size="sm" />
           </Link>
         ) : (
-          <Link to="/" aria-label="Jesus Crash V2 home">
+          <Link to="/dashboard" aria-label="Jesus Crash V2 home">
             <BrandWordmark />
           </Link>
         )}
