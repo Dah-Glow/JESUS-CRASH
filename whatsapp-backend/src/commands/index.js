@@ -77,7 +77,7 @@ export async function handleMessage(sock, msg, entry) {
   }
 
   // Private mode: only the owner, sudo users and confirmed pairs get an answer.
-  if (!isGroup && state.automations.privateMode && !staff && !isAllowed(entry, state, sender)) return;
+  if (state.automations.privateMode && !staff && !isAllowed(entry, state, sender)) return;
 
   // Auto-reply for direct messages that are not commands (once per minute per chat).
   if (!text.startsWith(prefix) && !isGroup && menu?.autoReply && menu?.welcomeMessage) {

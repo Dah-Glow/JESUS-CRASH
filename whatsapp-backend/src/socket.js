@@ -12,9 +12,10 @@ import {
 } from "@whiskeysockets/baileys";
 import { config } from "./config.js";
 import { logger } from "./lib/logger.js";
-import { deliverConnectedMessage, shouldProcessMessage } from "./lib/connected-message.js";
+import { deliverConnectedMessage } from "./lib/connected-message.js";
+import { shouldProcessMessage } from "./lib/message-routing.js";
 import { reportConnection } from "./lib/report.js";
-import { trackSent } from "./lib/bot-state.js";
+import { isTracked, trackSent } from "./lib/bot-state.js";
 import { handleStatus } from "./lib/autostatus.js";
 import { ensureDir, maskPhone, sessionDir, setStatus, stats } from "./store.js";
 import { handleMessage } from "./commands/index.js";
@@ -300,7 +301,9 @@ export async function openSocket(entry) {
         );
         continue;
       }
-      if (!shouldProcessMessage(sock, msg)) continue;
+      if (!shouldProcessMessage(msg, (chatId, messageId) => isTracked(entry.sessionKey, chatId, messageId))) {
+        continue;
+      }
       try {
         await handleMessage(sock, msg, entry);
       } catch (error) {

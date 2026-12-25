@@ -43,31 +43,6 @@ export function ownJid(sock) {
   }
 }
 
-export function isOwnChat(sock, jid) {
-  if (!jid) return false;
-
-  let target;
-  try {
-    target = jidNormalizedUser(jid);
-  } catch {
-    return false;
-  }
-
-  return [sock?.user?.id, sock?.user?.lid].some((identity) => {
-    if (!identity) return false;
-    try {
-      return jidNormalizedUser(identity) === target;
-    } catch {
-      return false;
-    }
-  });
-}
-
-export function shouldProcessMessage(sock, msg) {
-  if (!msg?.key?.fromMe) return true;
-  return isOwnChat(sock, msg.key.remoteJid);
-}
-
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // A socket that reported "open" is not always able to send yet: the websocket
