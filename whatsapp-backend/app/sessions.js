@@ -69,6 +69,10 @@ export class SessionManager {
       pairingCode: null,
       expiresAt: null,
       retries: 0,
+      closing: false,
+      credentialWrites: Promise.resolve(),
+      reconnectTimer: null,
+      listeners: null,
     };
     this.sessions.set(session.ref, session);
     await this.connect(session, { requestCode: true });
@@ -95,13 +99,26 @@ export class SessionManager {
     session.sock = sock;
     session.status = state.creds.registered ? "connecting" : "pending";
 
-    sock.ev.on("creds.update", saveCreds);
-    sock.ev.on("connection.update", (update) => this.handleConnectionUpdate(session, update));
-    sock.ev.on("messages.upsert", (payload) =>
+    const onCredsUpdate = () => {
+      const write = session.credentialWrites.then(() => saveCreds());
+      session.credentialWrites = write.catch((error) => {
+        if (!session.closing) {
+          session.status = "error";
+          session.error = "Could not save WhatsApp session credentials.";
+          console.error(`[session ${session.ref}] credential save failed:`, error.message);
+        }
+      });
+      return session.credentialWrites;
+    };
+    const onConnectionUpdate = (update) => this.handleConnectionUpdate(session, update);
+    const onMessagesUpsert = (payload) =>
       this.onMessage(session, payload).catch((error) => {
         console.error(`[session ${session.ref}] message handling failed:`, error.message);
-      })
-    );
+      });
+    session.listeners = { sock, onCredsUpdate, onConnectionUpdate, onMessagesUpsert };
+    sock.ev.on("creds.update", onCredsUpdate);
+    sock.ev.on("connection.update", onConnectionUpdate);
+    sock.ev.on("messages.upsert", onMessagesUpsert);
 
     if (requestCode && !state.creds.registered) {
       await this.requestCode(session);
@@ -136,6 +153,7 @@ export class SessionManager {
   }
 
   async handleConnectionUpdate(session, update) {
+    if (session.closing) return;
     const { connection, lastDisconnect } = update;
 
     if (connection === "open") {
@@ -161,7 +179,7 @@ export class SessionManager {
       if (statusCode === DisconnectReason.loggedOut) {
         session.status = "disconnected";
         session.error = "This device was unlinked from WhatsApp.";
-        fs.rmSync(this.dirFor(session), { recursive: true, force: true });
+        await this.closeSession(session, { removeCredentials: true });
         this.sessions.delete(session.ref);
         await this.onEvent({
           user_id: session.userId,
@@ -181,23 +199,58 @@ export class SessionManager {
         status: "connecting",
         message: `Connection lost (${statusCode ?? "unknown"}). Reconnecting.`,
       });
-      setTimeout(() => {
+      session.reconnectTimer = setTimeout(() => {
+        session.reconnectTimer = null;
+        if (session.closing || this.sessions.get(session.ref) !== session) return;
         this.connect(session).catch((error) => {
           session.status = "error";
-          session.error = error.message;
+          session.error = "Could not reconnect the WhatsApp session.";
+          console.error(`[session ${session.ref}] reconnect failed:`, error.message);
         });
       }, delay);
     }
   }
 
+  async closeSession(session, { logout = false, removeCredentials = false } = {}) {
+    session.closing = true;
+    if (session.reconnectTimer) {
+      clearTimeout(session.reconnectTimer);
+      session.reconnectTimer = null;
+    }
+
+    const { sock, onCredsUpdate, onConnectionUpdate, onMessagesUpsert } = session.listeners || {};
+    if (sock) {
+      if (logout) {
+        try {
+          await sock.logout();
+        } catch {
+          /* already logged out */
+        }
+      }
+
+      sock.ev.off("creds.update", onCredsUpdate);
+      sock.ev.off("connection.update", onConnectionUpdate);
+      sock.ev.off("messages.upsert", onMessagesUpsert);
+      try {
+        sock.end(undefined);
+      } catch {
+        /* socket already closed */
+      }
+    }
+
+    await session.credentialWrites;
+    if (removeCredentials) {
+      fs.rmSync(this.dirFor(session), { recursive: true, force: true });
+    }
+    session.sock = null;
+    session.listeners = null;
+  }
+
   async reconnect(ref) {
     const session = this.sessions.get(ref);
     if (!session) return { error: "NOT_FOUND" };
-    try {
-      session.sock?.end(undefined);
-    } catch {
-      /* socket already closed */
-    }
+    await this.closeSession(session);
+    session.closing = false;
     session.status = "connecting";
     await this.connect(session);
     return { ok: true };
@@ -206,17 +259,7 @@ export class SessionManager {
   async disconnect(ref) {
     const session = this.sessions.get(ref);
     if (!session) return { error: "NOT_FOUND" };
-    try {
-      await session.sock?.logout();
-    } catch {
-      /* already logged out */
-    }
-    try {
-      session.sock?.end(undefined);
-    } catch {
-      /* already closed */
-    }
-    fs.rmSync(this.dirFor(session), { recursive: true, force: true });
+    await this.closeSession(session, { logout: true, removeCredentials: true });
     this.sessions.delete(ref);
     return { ok: true };
   }
@@ -224,12 +267,7 @@ export class SessionManager {
   async cancel(ref) {
     const session = this.sessions.get(ref);
     if (!session) return { ok: true };
-    try {
-      session.sock?.end(undefined);
-    } catch {
-      /* already closed */
-    }
-    fs.rmSync(this.dirFor(session), { recursive: true, force: true });
+    await this.closeSession(session, { removeCredentials: true });
     this.sessions.delete(ref);
     return { ok: true };
   }
@@ -258,6 +296,10 @@ export class SessionManager {
           pairingCode: null,
           expiresAt: null,
           retries: 0,
+          closing: false,
+          credentialWrites: Promise.resolve(),
+          reconnectTimer: null,
+          listeners: null,
         };
         this.sessions.set(ref, session);
         try {
