@@ -45,6 +45,17 @@ const manager = new SessionManager({
 
 const PHONE = /^\d{8,15}$/;
 
+// WhatsApp needs the full international number with no plus sign and no
+// national trunk zero. The dashboard sends the dial code separately, so a
+// number typed with the country code already in it must not be doubled.
+function normalizePhone(raw, countryCode) {
+  const digits = String(raw || "").replace(/\D/g, "");
+  const dial = String(countryCode || "").replace(/\D/g, "");
+  if (!dial) return digits.replace(/^0+/, "");
+  if (digits.startsWith(dial)) return digits;
+  return `${dial}${digits.replace(/^0+/, "")}`;
+}
+
 app.get("/health", (req, res) => {
   res.json({
     ok: true,
@@ -58,7 +69,7 @@ app.get("/health", (req, res) => {
 app.post("/sessions/pair", async (req, res, next) => {
   try {
     const userId = String(req.body?.user_id || "");
-    const phone = String(req.body?.phone_number || "").replace(/\D/g, "");
+    const phone = normalizePhone(req.body?.phone_number, req.body?.country_code);
     if (!userId) return res.status(400).json({ error: "BAD_REQUEST", message: "user_id is required." });
     if (!PHONE.test(phone)) {
       return res
