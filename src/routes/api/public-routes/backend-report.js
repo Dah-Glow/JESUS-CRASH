@@ -62,6 +62,30 @@ export const Route = createFileRoute("/api/public-routes/backend-report")({
 
           if (body.type === "connection") {
             const status = String(body.status || "info").slice(0, 40);
+            const sessionKey = String(body.sessionKey || "").slice(0, 80);
+            const now = new Date().toISOString();
+
+            // The socket is the source of truth: mirror its state onto the user's
+            // session record so the dashboard shows the real status even when the
+            // browser was closed during pairing.
+            const mirrorable = ["connected", "reconnecting", "disconnected", "failed"];
+            if (sessionKey && mirrorable.includes(status)) {
+              const patch = { status, last_seen_at: now };
+              if (body.phoneMasked) patch.phone_masked = String(body.phoneMasked).slice(0, 40);
+              if (status === "connected") {
+                patch.connected_at = now;
+                patch.health = "good";
+                patch.last_error = "";
+              } else if (status === "failed") {
+                patch.health = "poor";
+                patch.last_error = String(body.lastError || body.message || "Session failed.").slice(0, 300);
+              } else {
+                patch.health = "degraded";
+                if (body.lastError) patch.last_error = String(body.lastError).slice(0, 300);
+              }
+              await db.entities.WhatsAppSession.updateMany({ session_key: sessionKey }, { $set: patch });
+            }
+
             await db.entities.SessionEvent.create({
               session_id: String(body.sessionKey || ""),
               session_name: String(body.sessionName || "").slice(0, 80),

@@ -13,7 +13,8 @@ import {
 import { config } from "./config.js";
 import { logger } from "./lib/logger.js";
 import { deliverConnectedMessage } from "./lib/connected-message.js";
-import { ensureDir, sessionDir, setStatus, stats } from "./store.js";
+import { reportConnection } from "./lib/report.js";
+import { ensureDir, maskPhone, sessionDir, setStatus, stats } from "./store.js";
 import { handleMessage } from "./commands/index.js";
 
 const silent = pino({ level: "fatal" }).child({ level: "fatal" });
@@ -21,30 +22,59 @@ const silent = pino({ level: "fatal" }).child({ level: "fatal" });
 // Sessions whose confirmation is being delivered right now.
 const greeting = new Set();
 
-// One confirmation per newly linked session. `greetedAt` is written only after
-// sendMessage resolves, so a failure is retried on the next successful open
-// instead of being marked as done.
+// Every status transition goes through here: memory + disk + the dashboard
+// record, so the database reflects the real socket even when no browser is open.
+function syncStatus(entry, status, extra = {}, message = "") {
+  setStatus(entry, status, extra);
+  logger.info("session status updated", { sessionKey: entry.sessionKey, status });
+  reportConnection({
+    entry,
+    status,
+    message: message || `Session ${status}.`,
+    lastError: extra.lastError || null,
+    phoneMasked: maskPhone(entry.phone),
+  });
+}
+
+// One confirmation per newly linked session. WhatsApp rejects a send that lands
+// before the post-pairing app-state sync finishes (`bad-request`), so attempts
+// are spaced out; only a resolved sendMessage marks the session as greeted.
+const GREET_ATTEMPTS_MS = [5_000, 10_000, 20_000, 40_000];
+
 async function greetConnectedAccount(sock, entry) {
   if (entry.greetedAt) return;
   if (greeting.has(entry.sessionKey)) return;
   greeting.add(entry.sessionKey);
 
   try {
-    if (entry.sock !== sock) {
-      logger.warn("connection confirmation aborted: socket was replaced", { sessionKey: entry.sessionKey });
-      return;
+    for (let attempt = 0; attempt < GREET_ATTEMPTS_MS.length; attempt += 1) {
+      await delay(GREET_ATTEMPTS_MS[attempt]);
+      if (entry.sock !== sock) {
+        logger.warn("connection confirmation aborted: socket was replaced", { sessionKey: entry.sessionKey });
+        return;
+      }
+      try {
+        const sent = await deliverConnectedMessage(sock, entry, attempt + 1);
+        if (!sent) return;
+        entry.greetedAt = new Date().toISOString();
+        setStatus(entry, "connected");
+        logger.info("connection confirmation delivered", { sessionKey: entry.sessionKey, attempt: attempt + 1 });
+        return;
+      } catch (error) {
+        stats.errors += 1;
+        logger.error("connection confirmation attempt failed", {
+          sessionKey: entry.sessionKey,
+          attempt: attempt + 1,
+          error: error.message,
+          detail: String(error?.output?.payload?.message || error?.stack || "").slice(0, 300),
+        });
+        if (attempt === GREET_ATTEMPTS_MS.length - 1) {
+          logger.error("connection confirmation gave up — retried on the next connection", {
+            sessionKey: entry.sessionKey,
+          });
+        }
+      }
     }
-    const sent = await deliverConnectedMessage(sock, entry);
-    if (!sent) return;
-    entry.greetedAt = new Date().toISOString();
-    setStatus(entry, "connected");
-  } catch (error) {
-    stats.errors += 1;
-    logger.error("connection confirmation failed", {
-      sessionKey: entry.sessionKey,
-      error: error.message,
-      detail: String(error?.output?.payload?.message || error?.stack || "").slice(0, 300),
-    });
   } finally {
     greeting.delete(entry.sessionKey);
   }
@@ -130,7 +160,11 @@ export async function openSocket(entry) {
 
     if (connection === "open") {
       entry.registered = true;
-      setStatus(entry, "connected");
+      // The socket is authoritative for the linked number: a QR session has no
+      // phone on the record until this point.
+      const linkedPhone = String(sock.user?.id || "").split(":")[0].split("@")[0].replace(/\D/g, "");
+      if (linkedPhone) entry.phone = linkedPhone;
+      syncStatus(entry, "connected", {}, "WhatsApp connection opened.");
       logger.info("whatsapp connection opened", {
         sessionKey: entry.sessionKey,
         socketUser: sock.user?.id || null,
@@ -148,7 +182,7 @@ export async function openSocket(entry) {
       entry.sock = null;
 
       if (entry.closedByUser) {
-        setStatus(entry, "disconnected");
+        syncStatus(entry, "disconnected", {}, "Session disconnected by the owner.");
         return;
       }
 
@@ -159,9 +193,12 @@ export async function openSocket(entry) {
         statusCode === 440 ||
         /conflict|replaced/i.test(message);
       if (conflict) {
-        setStatus(entry, "failed", {
-          lastError: "Another linked device took over this WhatsApp account. Close the other session, then reconnect.",
-        });
+        syncStatus(
+          entry,
+          "failed",
+          { lastError: "Another linked device took over this WhatsApp account. Close the other session, then reconnect." },
+          "Session conflict: another device took over this WhatsApp account.",
+        );
         logger.warn("session conflict — not reconnecting", { sessionKey: entry.sessionKey });
         return;
       }
@@ -176,23 +213,31 @@ export async function openSocket(entry) {
         } catch (error) {
           logger.warn("logged-out credentials cleanup failed", { error: error.message });
         }
-        setStatus(entry, "failed", { lastError: "Logged out from WhatsApp. Link this number again." });
+        syncStatus(
+          entry,
+          "failed",
+          { lastError: "Logged out from WhatsApp. Link this number again." },
+          "Logged out from WhatsApp.",
+        );
         logger.warn("session logged out", { sessionKey: entry.sessionKey });
         return;
       }
 
       stats.reconnects += 1;
       entry.reconnects += 1;
-      setStatus(entry, "reconnecting", {
-        lastError: message || `Connection closed (${statusCode ?? "unknown"})`,
-      });
+      syncStatus(
+        entry,
+        "reconnecting",
+        { lastError: message || `Connection closed (${statusCode ?? "unknown"})` },
+        "Connection closed — reconnecting.",
+      );
 
       // 515 means "restart required" — reconnect immediately.
       await delay(statusCode === 515 ? 400 : 2500);
       if (entry.closedByUser || entry.sock) return;
       openSocket(entry).catch((error) => {
         stats.errors += 1;
-        setStatus(entry, "failed", { lastError: error.message });
+        syncStatus(entry, "failed", { lastError: error.message }, "Reconnect failed.");
         logger.error("reconnect failed", { sessionKey: entry.sessionKey, error: error.message });
       });
     }

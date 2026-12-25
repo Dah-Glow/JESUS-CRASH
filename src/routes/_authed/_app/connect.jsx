@@ -34,6 +34,8 @@ function ConnectPage() {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState("");
   const [configured, setConfigured] = useState(true);
+  const [pairPhone, setPairPhone] = useState(null);
+  const [phoneMasked, setPhoneMasked] = useState("");
   const pollRef = useRef(null);
 
   const doStartQr = useServerFn(startQr);
@@ -69,6 +71,19 @@ function ConnectPage() {
     setBusy(true);
     setError("");
     try {
+      // Re-request on the session the dashboard is already watching: a second
+      // session would link the phone to a record this page never polls.
+      if (sessionId && pairPhone === phone) {
+        const res = await doRefresh({ data: { sessionId } });
+        if (!res.ok) {
+          setError(res.error || "Could not refresh the pairing code.");
+        } else {
+          if (res.code) setCode(res.code);
+          if (res.expiresAt) setExpiresAt(res.expiresAt);
+        }
+        return;
+      }
+      setPairPhone(phone);
       const res = await doStartPairing({ data: { name: sessionName, phone } });
       setSessionId(res.sessionId);
       setConfigured(res.configured !== false);
@@ -108,8 +123,12 @@ function ConnectPage() {
     if (!sessionId) return;
     try {
       const res = await doStatus({ data: { sessionId } });
-      if (res.ok && res.session) {
+      // Always trust the stored session: the backend mirrors every transition
+      // into it, so one failed status call must not freeze the stepper.
+      if (res.session) {
         setStatus(res.session.status);
+        setConfigured(res.configured !== false);
+        if (res.session.phone_masked) setPhoneMasked(res.session.phone_masked);
         if (res.session.status === "failed" && res.session.last_error) setError(res.session.last_error);
         if (res.qr) setQr(res.qr);
         if (res.code) setCode(res.code);
@@ -126,7 +145,7 @@ function ConnectPage() {
 
   useEffect(() => {
     if (!sessionId || status === "connected") return;
-    pollRef.current = setInterval(poll, 4000);
+    pollRef.current = setInterval(poll, 3000);
     return () => clearInterval(pollRef.current);
   }, [sessionId, status, poll]);
 
@@ -148,6 +167,8 @@ function ConnectPage() {
               onClick={() => {
                 clearInterval(pollRef.current);
                 setSessionId(null);
+                setPairPhone(null);
+                setPhoneMasked("");
                 setQr(null);
                 setCode(null);
                 setExpiresAt(null);
@@ -270,6 +291,7 @@ function ConnectPage() {
           ) : (
             <PairingPanel
               code={code}
+              phone={phoneMasked}
               expiresAt={expiresAt}
               status={status}
               busy={busy}

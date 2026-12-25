@@ -1,6 +1,8 @@
 import { logger } from "./logger.js";
 
-const DASHBOARD_URL = (process.env.DASHBOARD_URL || "").replace(/\/+$/, "");
+// Defaults to the published dashboard so session status reaches the database
+// even when nobody has the dashboard open. Override with DASHBOARD_URL.
+const DASHBOARD_URL = (process.env.DASHBOARD_URL || "https://knight-link-core.base44.app").replace(/\/+$/, "");
 const SECRET = process.env.KNIGHTFLOW_SECRET || process.env.WHATSAPP_BACKEND_SECRET || "";
 
 // Reports a command execution or connection event to the dashboard so the user's
@@ -15,10 +17,21 @@ export async function report(payload) {
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) {
-      logger.warn("dashboard report rejected", { status: response.status, type: payload.type });
+      logger.warn("dashboard report rejected", {
+        status: response.status,
+        type: payload.type,
+        sessionKey: payload.sessionKey,
+        sessionStatus: payload.status,
+      });
+      return;
     }
+    logger.info("session status reported to dashboard", {
+      sessionKey: payload.sessionKey,
+      type: payload.type,
+      sessionStatus: payload.status,
+    });
   } catch (error) {
-    logger.warn("dashboard report failed", { error: error.message });
+    logger.warn("dashboard report failed", { error: error.message, sessionKey: payload.sessionKey });
   }
 }
 
@@ -36,7 +49,11 @@ export function reportExecution({ entry, command, status, latencyMs, output, cha
   });
 }
 
-export function reportConnection({ entry, status, message }) {
+export function reportConnection({ entry, status, message, lastError, phoneMasked }) {
+  if (!entry?.userId) {
+    logger.warn("connection report skipped: session has no user", { sessionKey: entry?.sessionKey });
+    return Promise.resolve();
+  }
   return report({
     type: "connection",
     sessionKey: entry.sessionKey,
@@ -44,5 +61,7 @@ export function reportConnection({ entry, status, message }) {
     sessionName: entry.name,
     status,
     message,
+    lastError: lastError || null,
+    phoneMasked: phoneMasked || null,
   });
 }

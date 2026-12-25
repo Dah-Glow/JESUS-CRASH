@@ -60,7 +60,7 @@ export async function resolveConnectedJid(sock, entry, timeoutMs = 10_000) {
 }
 
 // Throws on failure so the caller can log the exact error and retry later.
-export async function deliverConnectedMessage(sock, entry) {
+export async function deliverConnectedMessage(sock, entry, attempt = 1) {
   const { jid, source } = await resolveConnectedJid(sock, entry);
   if (!jid) {
     logger.warn("connection confirmation skipped: connected JID not available", {
@@ -70,8 +70,14 @@ export async function deliverConnectedMessage(sock, entry) {
   }
 
   logger.info("connected account JID detected", { sessionKey: entry.sessionKey, jid, source });
-  logger.info("connection confirmation sending started", { sessionKey: entry.sessionKey, jid });
+
+  // WhatsApp answers `bad-request` when a message arrives before the socket has
+  // finished its post-pairing app-state sync. Announcing presence first makes the
+  // server treat the send as a normal session message.
+  await sock.sendPresenceUpdate("available", jid).catch(() => {});
+
+  logger.info("connection confirmation sending started", { sessionKey: entry.sessionKey, jid, attempt });
   await sock.sendMessage(jid, { text: buildConnectedMessage() });
-  logger.info("connection confirmation sent", { sessionKey: entry.sessionKey, jid });
+  logger.info("connection confirmation sent", { sessionKey: entry.sessionKey, jid, attempt });
   return true;
 }

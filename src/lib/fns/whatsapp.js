@@ -152,13 +152,19 @@ export const getSessionStatus = createServerFn({ method: "POST" })
     const base44 = getBase44();
     const session = await loadOwnedSession(base44, user, data.sessionId);
     const res = await backendFetch(`/api/sessions/${session.session_key}/status`);
-
-    if (!res.ok) {
-      return { ok: false, session, error: res.data?.error || "Status unavailable.", configured: res.configured };
+    // The backend may be unreachable for a moment; the stored record is still the
+    // last known truth (the backend pushes transitions into it), so never drop it.
+    const remote = res.ok ? res.data : null;
+    const patch = {};
+    if (!remote) {
+      return {
+        ok: false,
+        session,
+        error: res.data?.error || "Status unavailable.",
+        configured: res.configured,
+      };
     }
 
-    const remote = res.data;
-    const patch = {};
     if (remote.status && remote.status !== session.status) patch.status = remote.status;
     if (remote.phoneMasked && remote.phoneMasked !== session.phone_masked) patch.phone_masked = remote.phoneMasked;
     if (remote.connectedAt) patch.connected_at = remote.connectedAt;
@@ -171,27 +177,31 @@ export const getSessionStatus = createServerFn({ method: "POST" })
       updated = await svc(base44).entities.WhatsAppSession.update(session.id, patch);
     }
 
-    // A verified first connection earns coins exactly once per account.
-    if (patch.status === "connected" && session.status !== "connected") {
-      await addCoins(base44, user, {
+    // A verified first connection earns coins exactly once per account: the
+    // reference makes the grant idempotent, so a status the backend pushed
+    // before the first poll still pays out.
+    if ((updated.status || session.status) === "connected") {
+      const { awarded } = await addCoins(base44, user, {
         amount: SESSION_REWARD,
         type: "session_reward",
         description: "First WhatsApp session verified",
         reference: `session_reward:${user.id}`,
       });
-      await notify(base44, user, {
-        title: "WhatsApp session connected",
-        message: `${session.name} is now linked and responding.`,
-        type: "connection",
-      });
-      await svc(base44).entities.SessionEvent.create({
-        session_id: session.id,
-        session_name: session.name,
-        type: "connection",
-        message: "Session connected successfully.",
-        level: "info",
-        created_by_id: user.id,
-      });
+      if (awarded) {
+        await notify(base44, user, {
+          title: "WhatsApp session connected",
+          message: `${session.name} is now linked and responding.`,
+          type: "connection",
+        });
+        await svc(base44).entities.SessionEvent.create({
+          session_id: session.id,
+          session_name: session.name,
+          type: "connection",
+          message: "Session connected successfully.",
+          level: "info",
+          created_by_id: user.id,
+        });
+      }
     }
 
     return {
