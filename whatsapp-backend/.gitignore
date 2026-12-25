@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+
+# WhatsApp auth state — these files ARE the login credentials
+sessions/
+*.session
+auth_info*/
+creds.json
+
+# Logs and OS noise
+*.log
+logs/
+.DS_Store

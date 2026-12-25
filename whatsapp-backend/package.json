@@ -1,0 +1,20 @@
+{
+  "name": "jesus-crash-v2-whatsapp-backend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Persistent Baileys service for JESUS CRASH V2 — WhatsApp pairing, sessions and command execution.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node app/index.js",
+    "dev": "node --watch app/index.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.9",
+    "express": "^4.19.2",
+    "pino": "^9.3.2",
+    "sharp": "^0.33.5"
+  }
+}
