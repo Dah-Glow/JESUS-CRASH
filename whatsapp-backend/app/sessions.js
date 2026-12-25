@@ -5,7 +5,7 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
-  useMultiFileAuthState,
+  useMultiFileAuthState as loadMultiFileAuthState,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
 import { config } from "./runtime.js";
@@ -79,7 +79,7 @@ export class SessionManager {
     const dir = this.dirFor(session);
     fs.mkdirSync(dir, { recursive: true });
 
-    const { state, saveCreds } = await useMultiFileAuthState(dir);
+    const { state, saveCreds } = await loadMultiFileAuthState(dir);
     const { version } = await fetchLatestBaileysVersion();
 
     const sock = makeWASocket({

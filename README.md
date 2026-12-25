@@ -13,7 +13,7 @@ Publish from the editor. Copy the published URL — the backend needs it as `BAS
 
 ## 2. Deploy `whatsapp-backend`
 
-Requires Node.js 20+ and an always-on host (Render, Railway, Fly.io or a VPS). Serverless functions cannot hold WhatsApp sessions.
+Requires Node.js 20.9+ and an always-on host (Render, Railway, Fly.io or a VPS). Serverless functions cannot hold WhatsApp sessions.
 
 ```bash
 cd whatsapp-backend
