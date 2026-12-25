@@ -72,3 +72,52 @@ export const getDashboard = createServerFn({ method: "GET" })
       errorCount: executions.filter((row) => row.status === "error").length,
     };
   });
+
+// Lean loader for the Overview page: only the reads the page actually renders,
+// so opening the dashboard cannot burn through the entity rate limit.
+export const getOverview = createServerFn({ method: "GET" })
+  .middleware([requireUser])
+  .handler(async ({ context }) => {
+    const svc = context.getBase44().asServiceRole;
+    const user = context.user;
+
+    try {
+      const wallet = await ensureWallet(svc, user.id);
+      const [sessionsPage, activityPage, customCount, totalCommands] = await Promise.all([
+        svc.entities.WhatsappSession.filter({ user_id: user.id }, { sort: "-created_date", limit: 5 }),
+        svc.entities.ActivityLog.filter({ user_id: user.id }, { sort: "-created_date", limit: 5 }),
+        svc.entities.CustomCommand.count({ user_id: user.id }),
+        svc.entities.CommandExecution.count({ user_id: user.id }),
+      ]);
+
+      const sessions = sessionsPage.items;
+      const connected = sessions.filter((row) => row.status === "connected");
+
+      return {
+        unavailable: false,
+        wallet,
+        primary: connected[0] || sessions[0] || null,
+        connectedCount: connected.length,
+        sessionCount: sessions.length,
+        totalCommands,
+        customCount,
+        recentActivity: activityPage.items,
+      };
+    } catch (error) {
+      // A short burst of requests can hit the app's read limit. That must show a
+      // gentle notice, never take the whole dashboard down.
+      if (error?.status === 429 || /rate limit/i.test(error?.message || "")) {
+        return {
+          unavailable: true,
+          wallet: { balance: 0, total_earned: 0 },
+          primary: null,
+          connectedCount: 0,
+          sessionCount: 0,
+          totalCommands: 0,
+          customCount: 0,
+          recentActivity: [],
+        };
+      }
+      throw error;
+    }
+  });

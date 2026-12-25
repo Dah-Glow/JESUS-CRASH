@@ -20,7 +20,7 @@ export const NAV_SECTIONS = [
   {
     label: "Workspace",
     items: [
-      { label: "Overview", to: "/", icon: LayoutDashboard },
+      { label: "Overview", to: "/dashboard", icon: LayoutDashboard },
       { label: "Connect WhatsApp", to: "/connect", icon: QrCode },
       { label: "My Sessions", to: "/sessions", icon: Smartphone },
     ],
@@ -59,14 +59,14 @@ export const ADMIN_SECTION = {
 };
 
 export const MOBILE_TABS = [
-  { label: "Overview", to: "/", icon: LayoutDashboard },
+  { label: "Overview", to: "/dashboard", icon: LayoutDashboard },
   { label: "Connect", to: "/connect", icon: QrCode },
   { label: "Commands", to: "/commands", icon: Terminal },
   { label: "Wallet", to: "/wallet", icon: Wallet },
 ];
 
 export function isActivePath(pathname, to) {
-  if (to === "/") return pathname === "/";
+  if (to === "/dashboard") return pathname === "/dashboard";
   return pathname === to || pathname.startsWith(`${to}/`);
 }
 
