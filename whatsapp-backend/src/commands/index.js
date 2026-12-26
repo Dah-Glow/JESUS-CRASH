@@ -18,8 +18,16 @@ import "./cleanup.js";
 import "./viewonce.js";
 import "./updates.js";
 import "./ai.js";
+import "./extras.js";
 
 const autoReplyCooldown = new Map();
+
+const AUTO_REACTION_EMOJIS = [
+  "😍", "❤️", "🔥", "😂", "💯", "👍", "🙏", "👏", "🥰", "😎",
+  "✨", "💜", "💙", "💚", "🖤", "🤍", "😮", "😢", "🤔", "🎉",
+  "🚀", "🌹", "💫", "🫶", "🤝", "👌", "👀", "🥳", "😇", "🤣",
+  "🙌", "💖", "⚡", "🏆", "💎", "🌟", "🥹", "😴", "🤯", "💐",
+];
 
 function extractText(msg) {
   const message = msg.message || {};
@@ -67,6 +75,17 @@ export async function handleMessage(sock, msg, entry) {
   const owner = isOwner(entry, sender);
   const staff = isStaff(entry, state, sender);
   const context = extractContext(msg);
+
+  // React to every incoming DM/group message with a varied emoji. Outgoing
+  // messages from the linked owner are deliberately excluded to prevent loops.
+  const reactEnabled = state.automations.autoReact !== false &&
+    (isGroup ? state.automations.autoReactGroups !== false : state.automations.autoReactDms !== false);
+  if (!msg.key?.fromMe && reactEnabled) {
+    const emoji = AUTO_REACTION_EMOJIS[Math.floor(Math.random() * AUTO_REACTION_EMOJIS.length)];
+    sock.sendMessage(from, { react: { text: emoji, key: msg.key } }).catch((error) =>
+      logger.warn("automatic message reaction failed", { error: error.message }),
+    );
+  }
 
   // Auto-read: mark it seen before anything else can fail.
   if (state.automations.autoread) sock.readMessages([msg.key]).catch(() => {});
@@ -158,11 +177,6 @@ export async function handleMessage(sock, msg, entry) {
     isOwner: owner,
     isStaff: staff,
   };
-
-  if (menu?.autoReact) {
-    const emoji = def.react || "✅";
-    sock.sendMessage(from, { react: { text: emoji, key: msg.key } }).catch(() => {});
-  }
 
   // Auto-typing wraps the real work: composing while it runs, paused after.
   const typing = state.automations.autotyping;
