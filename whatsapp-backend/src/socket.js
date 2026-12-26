@@ -173,6 +173,9 @@ export async function openSocket(entry) {
     for (const call of Array.isArray(updates) ? updates : []) {
       if (call?.status !== "offer" || !call.id || !call.from) continue;
       if (!getState(entry.sessionKey).automations.antiCall) continue;
+      const callerDigits = String(call.from).split("@")[0].split(":")[0].replace(/\\D/g, "");
+      const ownDigits = String(sock.user?.id || "").split("@")[0].split(":")[0].replace(/\\D/g, "");
+      if (callerDigits && ownDigits && callerDigits === ownDigits) continue;
       if (entry.rejectedCalls.has(call.id)) continue;
       entry.rejectedCalls.add(call.id);
       while (entry.rejectedCalls.size > 200) {
@@ -185,6 +188,8 @@ export async function openSocket(entry) {
           callType: call.isVideo ? "video" : "audio",
         });
       } catch (error) {
+        // Allow a later retry if WhatsApp rejects this attempt temporarily.
+        entry.rejectedCalls.delete(call.id);
         logger.warn("automatic call rejection failed", {
           sessionKey: entry.sessionKey,
           error: error.message,
