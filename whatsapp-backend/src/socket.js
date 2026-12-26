@@ -19,6 +19,8 @@ import { isTracked, trackSent } from "./lib/bot-state.js";
 import { handleStatus } from "./lib/autostatus.js";
 import { ensureDir, maskPhone, sessionDir, setStatus, stats } from "./store.js";
 import { handleMessage } from "./commands/index.js";
+import { createMessageCache } from "./lib/message-cache.js";
+import { getState } from "./lib/bot-state.js";
 
 const silent = pino({ level: "fatal" }).child({ level: "fatal" });
 
@@ -108,6 +110,9 @@ export async function openSocket(entry) {
 
   const dir = ensureDir(sessionDir(entry.sessionKey));
   const { state, saveCreds } = await useMultiFileAuthState(dir);
+  // Keep the retry cache on the session entry so it survives socket reconnects.
+  const messageCache = entry.messageCache || createMessageCache();
+  entry.messageCache = messageCache;
 
   let version;
   try {
@@ -133,6 +138,9 @@ export async function openSocket(entry) {
     retryRequestDelayMs: 250,
     maxRetries: 5,
     syncFullHistory: false,
+    // WhatsApp asks for original message content when it retries a delivery.
+    // A bounded cache returns the exact message proto or undefined on a miss.
+    getMessage: async (key) => messageCache.get(key),
   });
 
   entry.sock = sock;
@@ -145,12 +153,50 @@ export async function openSocket(entry) {
   sock.sendMessage = async (jid, content, options) => {
     const result = await rawSendMessage(jid, content, options);
     try {
+      messageCache.remember(result);
+    } catch {
+      /* retry-cache writes must never break a successful send */
+    }
+    try {
       if (result?.key?.id) trackSent(entry.sessionKey, result.key.remoteJid || jid, result.key);
     } catch {
       /* tracking must never break a send */
     }
     return result;
   };
+
+  // Reject incoming WhatsApp calls automatically when anti-call is enabled.
+  // Baileys emits call updates; only an incoming offer should be rejected.
+  entry.rejectedCalls ||= new Set();
+  sock.ev.on("call", async (updates) => {
+    if (entry.sock !== sock) return;
+    for (const call of Array.isArray(updates) ? updates : []) {
+      if (call?.status !== "offer" || !call.id || !call.from) continue;
+      if (!getState(entry.sessionKey).automations.antiCall) continue;
+      const callerDigits = String(call.from).split("@")[0].split(":")[0].replace(/\D/g, "");
+      const ownDigits = String(sock.user?.id || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+      if (callerDigits && ownDigits && callerDigits === ownDigits) continue;
+      if (entry.rejectedCalls.has(call.id)) continue;
+      entry.rejectedCalls.add(call.id);
+      while (entry.rejectedCalls.size > 200) {
+        entry.rejectedCalls.delete(entry.rejectedCalls.values().next().value);
+      }
+      try {
+        await sock.rejectCall(call.id, call.from);
+        logger.info("incoming WhatsApp call rejected automatically", {
+          sessionKey: entry.sessionKey,
+          callType: call.isVideo ? "video" : "audio",
+        });
+      } catch (error) {
+        // Allow a later retry if WhatsApp rejects this attempt temporarily.
+        entry.rejectedCalls.delete(call.id);
+        logger.warn("automatic call rejection failed", {
+          sessionKey: entry.sessionKey,
+          error: error.message,
+        });
+      }
+    }
+  });
 
   sock.ev.on("creds.update", saveCreds);
 
@@ -289,26 +335,59 @@ export async function openSocket(entry) {
     }
   });
 
+  // Deduplicate re-delivered upserts, while still accepting commands typed
+  // from the linked phone. Those self-authored commands commonly arrive as append.
+  entry.recentMessageIds ||= new Map();
   sock.ev.on("messages.upsert", async (payload) => {
     if (entry.sock !== sock) return;
-    if (payload.type !== "notify") return;
-    for (const msg of payload.messages) {
-      if (!msg?.message) continue;
-      // Status updates are not chats: they are viewed/reacted to by autostatus.
-      if (msg.key?.remoteJid === "status@broadcast") {
+    const messages = Array.isArray(payload?.messages) ? payload.messages : [];
+    for (const msg of messages) {
+      if (!msg?.message || !msg?.key?.remoteJid) continue;
+
+      const outgoingPhoneMessage = payload.type === "append" && msg.key.fromMe;
+      if (payload.type !== "notify" && !outgoingPhoneMessage) continue;
+
+      if (outgoingPhoneMessage) {
+        const timestamp = Number(msg.messageTimestamp || 0);
+        // Never replay old synced messages as commands after a restart.
+        if (timestamp && Date.now() - timestamp * 1000 > 120_000) continue;
+      }
+
+      messageCache.remember(msg);
+
+      const messageId = msg.key.id;
+      if (messageId) {
+        const now = Date.now();
+        for (const [key, seenAt] of entry.recentMessageIds) {
+          if (now - seenAt > 10 * 60_000) entry.recentMessageIds.delete(key);
+        }
+        const dedupeKey = `${msg.key.remoteJid}::${messageId}`;
+        if (entry.recentMessageIds.has(dedupeKey)) continue;
+        entry.recentMessageIds.set(dedupeKey, now);
+        while (entry.recentMessageIds.size > 2_000) {
+          entry.recentMessageIds.delete(entry.recentMessageIds.keys().next().value);
+        }
+      }
+
+      // Status updates are not chats: they are handled by the status module.
+      if (msg.key.remoteJid === "status@broadcast") {
         await handleStatus(sock, msg, entry).catch((error) =>
           logger.warn("status handling failed", { error: error.message }),
         );
         continue;
       }
-      if (!shouldProcessMessage(msg, (chatId, messageId) => isTracked(entry.sessionKey, chatId, messageId))) {
+
+      if (!shouldProcessMessage(msg, (chatId, id) => isTracked(entry.sessionKey, chatId, id))) {
         continue;
       }
       try {
         await handleMessage(sock, msg, entry);
       } catch (error) {
         stats.errors += 1;
-        logger.error("command handler failed", { error: error.message });
+        logger.error("message handler failed", {
+          sessionKey: entry.sessionKey,
+          error: error.message,
+        });
       }
     }
   });

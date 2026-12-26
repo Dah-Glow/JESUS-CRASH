@@ -9,7 +9,11 @@ with a shared secret.
 - **QR authentication** — real Baileys QR payload rendered to a PNG data URL.
 - **Pairing-code authentication** — validated international number, real 8-character code.
 - **Session registry** — status, health, reconnect and logout handling per session.
-- **Command engine** — 24 curated commands, driven by the menu config the dashboard publishes.
+- **Command engine** — registered commands plus 32 additional utility, social, game, and automation commands.
+- **Message recovery** — bounded in-memory message cache wired to Baileys `getMessage` for delivery retries; plaintext messages are not written to disk.
+- **Automatic reactions** — varied emoji reactions for incoming direct and group messages, enabled by default and configurable per session.
+- **Anti-call** — incoming audio/video call offers are automatically rejected by default; the owner can switch this off.
+- **Phone-typed commands** — recent commands sent from the linked phone are processed from append events without replaying old synced messages.
 - **Encrypted backups** — optional AES-256-GCM snapshots of session credentials (never public links).
 
 ## Deploy on Render
@@ -45,6 +49,16 @@ with a shared secret.
 | GET | `/api/logs` | Ring buffer of the last 200 log lines |
 
 Every route except `/health` requires the `x-knightflow-secret` header.
+
+## WhatsApp automation commands
+
+- `.autoreact on|off|status` — toggle reactions everywhere.
+- `.autoreact dm on|off` and `.autoreact group on|off` — control each chat type.
+- `.anticall on|off|status` — control automatic call rejection.
+- `.react ❤️` / `.unreact` — react to or remove a reaction from a replied-to message.
+- `.menu` — sends the full catalogue first; optional menu image failure falls back to text.
+
+The 32 added commands also include truth/dare, social reactions, playful compatibility, text formatting, binary/Base64/URL tools, SHA-256, UUID, password generation, and JSON validation. The `.password` command is intentionally blocked in groups.
 
 ## Notes
 
