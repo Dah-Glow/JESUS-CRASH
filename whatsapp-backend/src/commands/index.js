@@ -16,7 +16,8 @@ import "./moderation.js";
 import "./access.js";
 import "./cleanup.js";
 import "./viewonce.js";
-import "./updates.js";\nimport "./ai.js";
+import "./updates.js";
+import "./ai.js";
 
 const autoReplyCooldown = new Map();
 
@@ -50,9 +51,10 @@ export async function handleMessage(sock, msg, entry) {
   const { menu, commands } = getMenuConfig();
   const prefix = menu?.prefix || ".";
   const text = extractText(msg).trim();
+  const isCommand = text.startsWith(prefix);
   const from = msg.key.remoteJid;
   if (!from) return;
-  if (msg.key?.fromMe && !text.startsWith(prefix)) return;
+  if (msg.key?.fromMe && !isCommand) return;
 
   const isGroup = from.endsWith("@g.us");
   const sender = msg.key.fromMe
@@ -76,11 +78,12 @@ export async function handleMessage(sock, msg, entry) {
     );
   }
 
-  // Private mode: only the owner, sudo users and confirmed pairs get an answer.
-  if (state.automations.privateMode && !staff && !isAllowed(entry, state, sender)) return;
+  // Private mode blocks unsolicited chat, not public bot commands.
+  // Every command still passes through its own owner/staff/group permission checks below.
+  if (!isCommand && state.automations.privateMode && !staff && !isAllowed(entry, state, sender)) return;
 
   // Multi-system AI: OFF by default; group responses require an explicit mention.
-  if (!text.startsWith(prefix)) {
+  if (!isCommand) {
     const { getAiConfig, generateAiReply } = await import("../lib/ai-engine.js");
     const aiConfig = getAiConfig(entry.sessionKey);
     const botJid = String(sock.user?.id || "").split(":")[0];
@@ -92,7 +95,7 @@ export async function handleMessage(sock, msg, entry) {
   }
 
   // Auto-reply for direct messages that are not commands (once per minute per chat).
-  if (!text.startsWith(prefix) && !isGroup && menu?.autoReply && menu?.welcomeMessage) {
+  if (!isCommand && !isGroup && menu?.autoReply && menu?.welcomeMessage) {
     const last = autoReplyCooldown.get(from) || 0;
     if (Date.now() - last > 60_000) {
       autoReplyCooldown.set(from, Date.now());
@@ -101,7 +104,7 @@ export async function handleMessage(sock, msg, entry) {
     return;
   }
 
-  if (!text.startsWith(prefix)) return;
+  if (!isCommand) return;
 
   const parts = text.slice(prefix.length).trim().split(/\s+/);
   const name = (parts.shift() || "").toLowerCase();

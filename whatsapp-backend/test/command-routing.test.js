@@ -68,29 +68,30 @@ test("other users can run commands while public mode is enabled", async () => {
   assert.ok(sock.sent.some(({ jid, content }) => jid === chat && content.text?.includes("MENU")));
 });
 
-test("private mode blocks other users in direct and group chats but keeps owner access", async () => {
+test("private mode blocks unsolicited messages but keeps public commands available to everyone", async () => {
   const sessionKey = "private-mode";
   const sock = createSocket();
   const entry = createEntry(sessionKey);
+  const chat = "friend@s.whatsapp.net";
   patchState(sessionKey, { automations: { privateMode: true } });
 
-  await handleMessage(sock, createMessage({ remoteJid: "friend@s.whatsapp.net" }), entry);
-  await handleMessage(
-    sock,
-    createMessage({
-      remoteJid: "group@g.us",
-      participant: "friend@s.whatsapp.net",
-      id: "group-message",
-    }),
-    entry,
-  );
+  // Private mode should still suppress unsolicited messages from non-authorised users.
+  await handleMessage(sock, createMessage({ remoteJid: chat, text: "hey bot" }), entry);
   assert.equal(sock.sent.length, 0);
 
+  // Public commands remain usable by a friend, including while private mode is enabled.
+  await handleMessage(sock, createMessage({ remoteJid: chat, id: "friend-ping", text: ".ping" }), entry);
+  assert.ok(sock.sent.some(({ jid, content }) => jid === chat && /PONG/i.test(content.text || "")));
+
+  // Owner-only commands remain protected.
+  await handleMessage(sock, createMessage({ remoteJid: chat, id: "friend-sudo", text: ".sudo list" }), entry);
+  assert.match(sock.sent.at(-1).content.text, /owner only/i);
+
+  // The linked owner can still use ordinary commands in another chat.
   await handleMessage(
     sock,
-    createMessage({ remoteJid: "friend@s.whatsapp.net", fromMe: true, id: "owner-command" }),
+    createMessage({ remoteJid: chat, fromMe: true, id: "owner-alive", text: ".alive" }),
     entry,
   );
-  assert.equal(sock.sent.length, 1);
-  assert.match(sock.sent[0].content.text, /Bot is online/);
+  assert.ok(sock.sent.some(({ jid, content }) => jid === chat && /Bot is online/i.test(content.text || "")));
 });
