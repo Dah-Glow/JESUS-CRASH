@@ -110,10 +110,33 @@ const EXTRA_COMMANDS = [
         const current = getState(ctx.entry.sessionKey).automations[key];
         if (action === "status") return ctx.reply("✨ Auto-react in " + scope + ": *" + (current ? "ON" : "OFF") + "*");
         if (!["on", "off"].includes(action)) return ctx.reply("Usage: *.autoreact dm on/off* or *.autoreact group on/off*");
-        patchState(ctx.entry.sessionKey, { automations: { [key]: action === "on" } });
+        patchState(ctx.entry.sessionKey, {
+          automations: { [key]: action === "on", ...(action === "on" ? { autoReact: true } : {}) },
+        });
         return ctx.reply("✅ Auto-react for " + scope + " is now *" + action.toUpperCase() + "*.");
       }
-      return toggleAutomation(ctx, "autoReact", "Automatic reactions");
+      const action = String(ctx.args[0] || "status").toLowerCase();
+      if (action === "on" || action === "off") {
+        const enabled = action === "on";
+        patchState(ctx.entry.sessionKey, {
+          automations: {
+            autoReact: enabled,
+            autoReactDms: enabled,
+            autoReactGroups: enabled,
+          },
+        });
+        return ctx.reply("✅ Automatic reactions for DMs and groups are now *" + action.toUpperCase() + "*.");
+      }
+      if (action === "status") {
+        const state = getState(ctx.entry.sessionKey).automations;
+        return ctx.reply(
+          "✨ *AUTO REACT STATUS*\n" +
+          "All messages: *" + (state.autoReact ? "ON" : "OFF") + "*\n" +
+          "DMs: *" + (state.autoReactDms ? "ON" : "OFF") + "*\n" +
+          "Groups: *" + (state.autoReactGroups ? "ON" : "OFF") + "*",
+        );
+      }
+      return ctx.reply("Usage: *.autoreact on | off | status* or *.autoreact dm/group on/off*");
     },
   },
   {
