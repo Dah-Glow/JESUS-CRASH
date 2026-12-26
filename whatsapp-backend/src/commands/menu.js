@@ -473,5 +473,4 @@ register({
 
     return null;
   },
-  },
 });
