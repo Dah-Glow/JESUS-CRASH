@@ -42,3 +42,18 @@ test("message cache evicts the oldest entry at its size limit", () => {
   assert.equal(cache.get(first.key), undefined);
   assert.deepEqual(cache.get(third.key), third.message);
 });
+test("message cache distinguishes same-id group messages from different participants", () => {
+  const cache = createMessageCache();
+  const first = {
+    key: { remoteJid: "12345@g.us", participant: "111@s.whatsapp.net", fromMe: false, id: "COLLISION" },
+    message: { conversation: "from first sender" },
+  };
+  const second = {
+    key: { remoteJid: "12345@g.us", participant: "222@s.whatsapp.net", fromMe: false, id: "COLLISION" },
+    message: { conversation: "from second sender" },
+  };
+  cache.remember(first);
+  cache.remember(second);
+  assert.deepEqual(cache.get(first.key), first.message);
+  assert.deepEqual(cache.get(second.key), second.message);
+});
