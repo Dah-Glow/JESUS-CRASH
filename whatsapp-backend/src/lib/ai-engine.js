@@ -63,8 +63,8 @@ async function openai(system, messages) {
 async function claude(system, messages) {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY missing");
   const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST", headers: { "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": process.env.ANTHROPIC_VERSION || "2026-10-21", "content-type": "application/json" },
-    body: JSON.stringify({ model: process.env.CLAUDE_MODEL || "claude-opus-5-6", system, max_tokens: Number(process.env.AI_MAX_OUTPUT_TOKENS || 500), messages }),
+    method: "POST", headers: { "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": process.env.ANTHROPIC_VERSION || "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: process.env.CLAUDE_MODEL || "claude-opus-5", system, max_tokens: Number(process.env.AI_MAX_OUTPUT_TOKENS || 500), messages }),
     signal: AbortSignal.timeout(45000)
   });
   const d = await r.json().catch(() => ({}));
