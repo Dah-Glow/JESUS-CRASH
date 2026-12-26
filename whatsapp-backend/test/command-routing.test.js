@@ -75,9 +75,11 @@ test("private mode blocks unsolicited messages but keeps public commands availab
   const chat = "friend@s.whatsapp.net";
   patchState(sessionKey, { automations: { privateMode: true } });
 
-  // Private mode should still suppress unsolicited messages from non-authorised users.
+  // Private mode suppresses unsolicited replies, but the new auto-react feature
+  // still reacts to the incoming message. It must not send an unsolicited text reply.
   await handleMessage(sock, createMessage({ remoteJid: chat, text: "hey bot" }), entry);
-  assert.equal(sock.sent.length, 0);
+  assert.equal(sock.sent.length, 1);
+  assert.equal(sock.sent[0].content.react?.key?.id, "incoming");
 
   // Public commands remain usable by a friend, including while private mode is enabled.
   await handleMessage(sock, createMessage({ remoteJid: chat, id: "friend-ping", text: ".ping" }), entry);
