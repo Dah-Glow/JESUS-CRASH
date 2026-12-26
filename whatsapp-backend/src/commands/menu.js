@@ -1,4 +1,3 @@
-
 import os from "node:os";
 import { listCommands, register } from "./registry.js";
 import { getMenuConfig } from "../lib/menu-store.js";
@@ -348,7 +347,7 @@ function buildMenuText({ menu, commands, ctx }) {
 
   // ==================== ORIGINAL HEADER + NEW DETAILS ====================
 
-  let text = `╭───〔 *${botName} * 〕───⬣
+  let text = `╭───〔 *${botName}* 〕───⬣
 │ 🤖 Bot de: *${ownerName}*
 │ 💬 User: *${ctx.pushname || "User"}*
 │ 👋 ${greeting}!
