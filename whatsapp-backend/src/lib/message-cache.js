@@ -3,7 +3,8 @@ const DEFAULT_MAX_ENTRIES = 600;
 
 function cacheKey(key) {
   if (!key?.remoteJid || !key?.id) return null;
-  return `${key.remoteJid}::${key.id}`;
+  const participant = key.participant || "";
+  return `${key.remoteJid}::${key.fromMe ? "me" : "them"}::${participant}::${key.id}`;
 }
 
 /**
