@@ -15,7 +15,7 @@ import { report } from "./report.js";
 // declares the JESUS-CRASH-V2 registry import, and the security scan is clean.
 // Everything lives in <data>/updates — sessions, credentials and customer data
 // are never touched, and nothing is ever deleted from the project.
-const REPO = process.env.UPDATE_REPO || "mruniquehacker/Knightbot-MD";
+const REPO = process.env.UPDATE_REPO || "Dah-Glow/JESUS-CRASH/";
 const BRANCH = process.env.UPDATE_BRANCH || "main";
 const COMMANDS_PATH = "commands/";
 const MAX_FILES = 150;
