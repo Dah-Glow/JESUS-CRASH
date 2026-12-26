@@ -16,7 +16,7 @@ import "./moderation.js";
 import "./access.js";
 import "./cleanup.js";
 import "./viewonce.js";
-import "./updates.js";
+import "./updates.js";\nimport "./ai.js";
 
 const autoReplyCooldown = new Map();
 
@@ -78,6 +78,18 @@ export async function handleMessage(sock, msg, entry) {
 
   // Private mode: only the owner, sudo users and confirmed pairs get an answer.
   if (state.automations.privateMode && !staff && !isAllowed(entry, state, sender)) return;
+
+  // Multi-system AI: OFF by default; group responses require an explicit mention.
+  if (!text.startsWith(prefix)) {
+    const { getAiConfig, generateAiReply } = await import("../lib/ai-engine.js");
+    const aiConfig = getAiConfig(entry.sessionKey);
+    const botJid = String(sock.user?.id || "").split(":")[0];
+    const isMentioned = (context?.mentionedJid || []).some((jid) => String(jid).split(":")[0] === botJid);
+    if (aiConfig.enabled && text && (!isGroup || (aiConfig.groupEnabled && isMentioned))) {
+      const answer = await generateAiReply({ sessionKey: entry.sessionKey, chatId: from, text, pushname });
+      if (answer) { await sock.sendMessage(from, { text: answer }, { quoted: msg }); return; }
+    }
+  }
 
   // Auto-reply for direct messages that are not commands (once per minute per chat).
   if (!text.startsWith(prefix) && !isGroup && menu?.autoReply && menu?.welcomeMessage) {
