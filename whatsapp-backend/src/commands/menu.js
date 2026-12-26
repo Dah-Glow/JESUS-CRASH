@@ -432,176 +432,46 @@ register({
 
   run: async (ctx) => {
     const { menu, commands } = getMenuConfig();
+    const activeCommands = installedCommands(commands, menu);
+    const body = buildMenuText({ menu, commands: activeCommands, ctx });
 
-    // =================================================
-    // 1. ORIGINAL MESSAGE REACTION — PRESERVED
-    // =================================================
-
-    try {
-      await ctx.sock.sendMessage(ctx.from, {
-        react: {
-          text: "📜",
-          key: ctx.msg.key,
-        },
-      });
-    } catch {
-      // Reactions are cosmetic.
-    }
-
-    // =================================================
-    // 2. GET ACTUALLY INSTALLED COMMANDS
-    // =================================================
-
-    const activeCommands = installedCommands(
-      commands,
-      menu
-    );
-
-    // =================================================
-    // 3. NEW ANIMATED INTRO BEFORE MENU — ADDED
-    // =================================================
-
-    try {
-      await runMenuIntro({
-        ctx,
-        menu,
-        commands: activeCommands,
-      });
-    } catch {
-      // Intro failure must never prevent the menu.
-    }
-
-    // =================================================
-    // 4. ORIGINAL LOADING ANIMATION — PRESERVED
-    // =================================================
-
-    let loading;
-
-    try {
-      await setPresence(
-        ctx.sock,
-        "composing",
-        ctx.from
-      );
-
-      loading = await ctx.sock.sendMessage(
-        ctx.from,
-        {
-          text: `🖤 Loading...\n${STAGES[0]}`,
-        },
-        {
-          quoted: ctx.msg,
-        }
-      );
-
-      for (let i = 1; i < STAGES.length; i += 1) {
-        await sleep(500);
-
-        loading = await editOrSend(
-          ctx.sock,
+    // Deliver the actual menu first. Optional presentation assets must never
+    // prevent a user from receiving the command catalogue.
+    if (menu?.imageUrl) {
+      try {
+        await ctx.sock.sendMessage(
           ctx.from,
-          loading,
-          `🖤 Loading...\n${STAGES[i]}`,
-          ctx.msg
+          { image: { url: menu.imageUrl }, caption: body },
+          { quoted: ctx.msg },
+        );
+      } catch {
+        await ctx.sock.sendMessage(
+          ctx.from,
+          { text: body },
+          { quoted: ctx.msg },
         );
       }
-
-      await sleep(700);
-
-      loading = await editOrSend(
-        ctx.sock,
-        ctx.from,
-        loading,
-        "✅ Loading complete! Preparing menu...",
-        ctx.msg
-      );
-    } catch {
-      // Loading animation is best-effort.
-    }
-
-    // Stop the typing indicator before delivering the menu.
-    await setPresence(
-      ctx.sock,
-      "paused",
-      ctx.from
-    );
-
-    // =================================================
-    // 5. ORIGINAL MENU BUILDER — PRESERVED + IMPROVED
-    // =================================================
-
-    const body = buildMenuText({
-      menu,
-      commands: activeCommands,
-      ctx,
-    });
-
-    // =================================================
-    // 6. ORIGINAL MENU IMAGE / TEXT DELIVERY — PRESERVED
-    // =================================================
-
-    if (menu?.imageUrl) {
-      await ctx.sock.sendMessage(
-        ctx.from,
-        {
-          image: {
-            url: menu.imageUrl,
-          },
-          caption: body,
-        },
-        {
-          quoted: ctx.msg,
-        }
-      );
     } else {
       await ctx.sock.sendMessage(
         ctx.from,
-        {
-          text: body,
-        },
-        {
-          quoted: ctx.msg,
-        }
+        { text: body },
+        { quoted: ctx.msg },
       );
     }
 
-    // =================================================
-    // 7. ORIGINAL RANDOM VOICE NOTE — PRESERVED
-    // =================================================
-
-    const audioList =
-      Array.isArray(menu?.menuAudioUrls) &&
-      menu.menuAudioUrls.length
-        ? menu.menuAudioUrls
-        : DEFAULT_AUDIO;
-
-    const audio =
-      audioList[
-        Math.floor(Math.random() * audioList.length)
-      ];
-
-    try {
+    // Audio is opt-in: broken third-party audio URLs should not add noise or
+    // turn a successfully delivered menu into a failed command.
+    const audioList = Array.isArray(menu?.menuAudioUrls) ? menu.menuAudioUrls.filter(Boolean) : [];
+    if (menu?.menuAudioEnabled === true && audioList.length) {
+      const audio = audioList[Math.floor(Math.random() * audioList.length)];
       await ctx.sock.sendMessage(
         ctx.from,
-        {
-          audio: {
-            url: audio,
-          },
-          mimetype: "audio/mp4",
-          ptt: true,
-        },
-        {
-          quoted: ctx.msg,
-        }
-      );
-    } catch {
-      // Audio is optional.
+        { audio: { url: audio }, mimetype: "audio/mp4", ptt: true },
+        { quoted: ctx.msg },
+      ).catch(() => {});
     }
 
-    // =================================================
-    // 8. FINISH
-    // =================================================
-
     return null;
+  },
   },
 });
