@@ -68,6 +68,76 @@ register({
   },
 });
 
+
+function directTargetDigits(ctx) {
+  const mentioned = mentionsOrQuoted(ctx)[0];
+  if (mentioned) return jidDigits(mentioned);
+  return String(ctx.args[0] || "").replace(/\\D/g, "");
+}
+
+register({
+  pattern: "setsudo",
+  alias: ["addsudo", "addowner"],
+  category: "owner",
+  desc: "Grant sudo access to a WhatsApp user",
+  permission: "owner",
+  run: async (ctx) => {
+    const digits = directTargetDigits(ctx);
+    if (digits.length < 7 || digits.length > 16) {
+      return ctx.reply("❌ Mention a user, reply to their message, or use .setsudo <international-number>.");
+    }
+    if (isOwner(ctx.entry, `${digits}@s.whatsapp.net`)) {
+      return ctx.reply("ℹ️ The bot owner already has full access.");
+    }
+    const state = getState(ctx.entry.sessionKey);
+    if (state.sudo.some((jid) => jidDigits(jid) === digits)) {
+      return ctx.reply(`ℹ️ +${digits} already has sudo access.`);
+    }
+    if (state.sudo.length >= 50) return ctx.reply("❌ Sudo list is full (50 users).");
+    saveState(ctx.entry.sessionKey, { ...state, sudo: [...state.sudo, `${digits}@s.whatsapp.net`] });
+    audit(ctx.entry.sessionKey, { by: jidDigits(ctx.sender), action: "sudo.add", target: digits });
+    return ctx.reply(`✅ Successfully added +${digits} as a sudo user.`);
+  },
+});
+
+register({
+  pattern: "delsudo",
+  alias: ["delowner", "deletesudo"],
+  category: "owner",
+  desc: "Remove a user's sudo access",
+  permission: "owner",
+  run: async (ctx) => {
+    const digits = directTargetDigits(ctx);
+    if (digits.length < 7 || digits.length > 16) {
+      return ctx.reply("❌ Mention a user, reply to their message, or use .delsudo <international-number>.");
+    }
+    const state = getState(ctx.entry.sessionKey);
+    if (!state.sudo.some((jid) => jidDigits(jid) === digits)) {
+      return ctx.reply(`ℹ️ +${digits} is not in the sudo list.`);
+    }
+    saveState(ctx.entry.sessionKey, {
+      ...state,
+      sudo: state.sudo.filter((jid) => jidDigits(jid) !== digits),
+    });
+    audit(ctx.entry.sessionKey, { by: jidDigits(ctx.sender), action: "sudo.remove", target: digits });
+    return ctx.reply(`✅ Removed sudo access from +${digits}.`);
+  },
+});
+
+register({
+  pattern: "listsudo",
+  alias: ["listowner"],
+  category: "owner",
+  desc: "List all sudo users",
+  permission: "owner",
+  run: async (ctx) => {
+    const state = getState(ctx.entry.sessionKey);
+    const users = [...new Set(state.sudo.map(jidDigits).filter(Boolean))];
+    if (!users.length) return ctx.reply("🛡️ No sudo users have been added yet.");
+    return ctx.reply(`🛡️ *Sudo owners (${users.length})*\\n\\n${users.map((digits, i) => `${i + 1}. +${digits}`).join("\\n")}`);
+  },
+});
+
 register({
   pattern: "pair",
   category: "access",
