@@ -126,7 +126,7 @@ export async function handleMessage(sock, msg, entry) {
 
   if (!isCommand) return;
 
-  const parts = text.slice(prefix.length).trim().split(/\s+/);
+  const parts = isStickerEmojiCommand ? ["✌🏻"] : text.slice(prefix.length).trim().split(/\s+/);
   const name = (parts.shift() || "").toLowerCase();
   if (!name) return;
 
