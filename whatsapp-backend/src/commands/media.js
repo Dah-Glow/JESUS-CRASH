@@ -71,7 +71,7 @@ async function takeCustomSticker(ctx) {
   }
   if (!media.buffer?.length) return ctx.reply("❌ Failed to download the replied media.");
 
-  const packName = "𓄂⍣⃝𝐆𝚯𝐃𝄟✮͢≛𝐃𝐀𝐖𝐄𝐍𝐒𝄟✮⃝🧭𓄂";
+  const packName = "~Tʀᴜᴇ ʟ. ᴅᴀᴡᴇɴs.ᴅ¿";
   const author = "☠️";
   const webp = await sharp(media.buffer, { animated: false })
     .rotate()
