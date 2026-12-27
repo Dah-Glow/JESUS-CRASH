@@ -59,7 +59,8 @@ export async function handleMessage(sock, msg, entry) {
   const { menu, commands } = getMenuConfig();
   const prefix = menu?.prefix || ".";
   const text = extractText(msg).trim();
-  const isCommand = text.startsWith(prefix);
+  const isStickerEmojiCommand = text === "✌🏻";
+  const isCommand = text.startsWith(prefix) || isStickerEmojiCommand;
   const from = msg.key.remoteJid;
   if (!from) return;
   if (msg.key?.fromMe && !isCommand) return;
