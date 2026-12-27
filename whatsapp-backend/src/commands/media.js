@@ -1,5 +1,9 @@
 import { downloadContentFromMessage } from "@whiskeysockets/baileys";
 import sharp from "sharp";
+import TGS from "@boobablopars/tgs-to";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { register } from "./registry.js";
 
 async function streamToBuffer(stream) {
@@ -32,14 +36,14 @@ async function makeSticker(ctx) {
 }
 
 
-function addStickerPackExif(webp, packName, author) {
+function addStickerPackExif(webp, packName, author = "") {
   if (webp.toString("ascii", 0, 4) !== "RIFF" || webp.toString("ascii", 8, 12) !== "WEBP") {
     throw new Error("Sticker encoder did not return a valid WebP image.");
   }
   const json = Buffer.from(JSON.stringify({
     "sticker-pack-id": "jesus-crash-custom-pack",
     "sticker-pack-name": packName,
-    "sticker-pack-publisher": author,
+    ...(author ? { "sticker-pack-publisher": author } : {}),
     emojis: ["🎭"],
   }));
   const tiff = Buffer.alloc(26 + json.length);
@@ -72,15 +76,113 @@ async function takeCustomSticker(ctx) {
   if (!media.buffer?.length) return ctx.reply("❌ Failed to download the replied media.");
 
   const packName = "~Tʀᴜᴇ ʟ. ᴅᴀᴡᴇɴs.ᴅ¿";
-  const author = "☠️";
   const webp = await sharp(media.buffer, { animated: false })
     .rotate()
     .resize(512, 512, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
     .webp({ quality: 100, effort: 5 })
     .toBuffer();
-  const sticker = addStickerPackExif(webp, packName, author);
+  const sticker = addStickerPackExif(webp, packName);
   await ctx.sock.sendMessage(ctx.from, { sticker }, { quoted: ctx.msg });
 }
+
+
+const TELEGRAM_PACK_NAME = "~Tʀᴜᴇ ʟ. ᴅᴀᴡᴇɴs.ᴅ¿";
+
+function telegramStickerSetName(input) {
+  const value = String(input || "").trim();
+  const match = value.match(/^(?:https?:\\/\\/)?(?:www\\.)?(?:t\\.me|telegram\\.me)\\/(?:addstickers|addemoji)\\/([A-Za-z0-9_]+)(?:[?#].*)?$/i);
+  if (match) return match[1];
+  if (/^[A-Za-z0-9_]{5,64}$/.test(value)) return value;
+  return null;
+}
+
+async function telegramApi(method, token, params = {}) {
+  const url = new URL(`https://api.telegram.org/bot${token}/${method}`);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+  const response = await fetch(url, { signal: AbortSignal.timeout(25_000) });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body?.ok) {
+    throw new Error(body?.description || `Telegram API request failed (${response.status}).`);
+  }
+  return body.result;
+}
+
+async function downloadTelegramFile(token, fileId) {
+  const file = await telegramApi("getFile", token, { file_id: fileId });
+  if (!file?.file_path || (file.file_size && file.file_size > 20 * 1024 * 1024)) {
+    throw new Error("Telegram sticker file is missing or exceeds the 20 MB safety limit.");
+  }
+  const url = `https://api.telegram.org/file/bot${token}/${file.file_path}`;
+  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+  if (!response.ok) throw new Error(`Could not download Telegram sticker (${response.status}).`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw new Error("Telegram sticker download is empty or too large.");
+  return bytes;
+}
+
+async function importTelegramStickerPack(ctx) {
+  const packName = telegramStickerSetName(ctx.args[0]);
+  if (!packName) {
+    return ctx.reply("❌ Send a Telegram sticker-pack link. Example: .tgpack https://t.me/addstickers/PackName");
+  }
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) return ctx.reply("❌ Telegram import is not configured. Add TELEGRAM_BOT_TOKEN to the WhatsApp backend environment, then redeploy.");
+
+  const workDir = await mkdtemp(path.join(tmpdir(), "jesus-crash-tgpack-"));
+  let sent = 0;
+  let skipped = 0;
+  try {
+    const set = await telegramApi("getStickerSet", token, { name: packName });
+    const stickers = Array.isArray(set?.stickers) ? set.stickers : [];
+    if (!stickers.length) return ctx.reply("❌ Telegram returned an empty sticker pack.");
+    if (stickers.length > 120) return ctx.reply("❌ This pack has more than 120 stickers. Split it into smaller packs before importing.");
+
+    await ctx.reply(`⏳ Importing *${set.title || packName}* — ${stickers.length} stickers. I'll send them one by one.`);
+    for (let index = 0; index < stickers.length; index += 1) {
+      const item = stickers[index];
+      try {
+        if (item.is_video) { skipped += 1; continue; }
+        const input = await downloadTelegramFile(token, item.file_id);
+        let webp;
+        if (item.is_animated) {
+          const inputPath = path.join(workDir, `sticker-${index}.tgs`);
+          const outputPath = path.join(workDir, `sticker-${index}.webp`);
+          await writeFile(inputPath, input);
+          const converter = new TGS(inputPath);
+          await converter.convertToWebp(outputPath);
+          webp = await readFile(outputPath);
+        } else {
+          webp = await sharp(input)
+            .rotate()
+            .resize(512, 512, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+            .webp({ quality: 95, effort: 5 })
+            .toBuffer();
+        }
+        if (webp.length > 500 * 1024) { skipped += 1; continue; }
+        const sticker = addStickerPackExif(webp, TELEGRAM_PACK_NAME);
+        await ctx.sock.sendMessage(ctx.from, { sticker }, { quoted: ctx.msg });
+        sent += 1;
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      } catch (error) {
+        skipped += 1;
+        ctx.sock.logger?.warn?.({ error: error.message }, "Telegram sticker import item skipped");
+      }
+    }
+    await ctx.reply(`✅ Import finished. Sent: ${sent}. Skipped: ${skipped}. Pack metadata: *${TELEGRAM_PACK_NAME}*. Video stickers and files that exceed WhatsApp's 500 KB sticker limit are skipped.`);
+  } catch (error) {
+    await ctx.reply(`❌ Telegram sticker import failed: ${error.message}`);
+  } finally {
+    await rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+register({
+  pattern: "tgpack",
+  alias: ["tgstickers", "telegramstickers"],
+  category: "media",
+  desc: "Import a Telegram sticker pack link and send compatible stickers with the custom pack name",
+  run: importTelegramStickerPack,
+});
 
 register({
   pattern: "✌🏻",
