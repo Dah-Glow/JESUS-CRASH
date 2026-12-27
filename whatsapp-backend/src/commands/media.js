@@ -90,9 +90,15 @@ const TELEGRAM_PACK_NAME = "~Tʀᴜᴇ ʟ. ᴅᴀᴡᴇɴs.ᴅ¿";
 
 function telegramStickerSetName(input) {
   const value = String(input || "").trim();
-  const match = value.match(/^(?:https?:\\/\\/)?(?:www\\.)?(?:t\\.me|telegram\\.me)\\/(?:addstickers|addemoji)\\/([A-Za-z0-9_]+)(?:[?#].*)?$/i);
-  if (match) return match[1];
   if (/^[A-Za-z0-9_]{5,64}$/.test(value)) return value;
+  try {
+    const url = new URL(value.startsWith("http") ? value : `https://${value}`);
+    if (!["t.me", "www.t.me", "telegram.me", "www.telegram.me"].includes(url.hostname.toLowerCase())) return null;
+    const match = url.pathname.match(/^\/(?:addstickers|addemoji)\/([A-Za-z0-9_]+)\/?$/i);
+    return match?.[1] || null;
+  } catch {
+    return null;
+  }
   return null;
 }
 
