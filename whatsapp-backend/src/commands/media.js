@@ -99,7 +99,6 @@ function telegramStickerSetName(input) {
   } catch {
     return null;
   }
-  return null;
 }
 
 async function telegramApi(method, token, params = {}) {
