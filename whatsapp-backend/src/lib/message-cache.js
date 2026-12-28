@@ -22,8 +22,12 @@ function cacheKeys(key) {
   if (!key?.id || typeof key.fromMe !== "boolean") return [];
   const variants = [
     keyVariant(key.remoteJid, key.participant, key),
-    keyVariant(key.remoteJid, key.participantAlt, key),
-    keyVariant(key.remoteJidAlt, key.participantAlt || key.participant, key),
+    ...(key.participantAlt
+      ? [keyVariant(key.remoteJid, key.participantAlt, key)]
+      : []),
+    ...(key.remoteJidAlt
+      ? [keyVariant(key.remoteJidAlt, key.participantAlt || key.participant, key)]
+      : []),
   ];
   return [...new Set(variants.filter(Boolean))];
 }
