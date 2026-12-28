@@ -23,18 +23,14 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22.16
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22.16.0
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-      - name: Check runtime JavaScript syntax
+      - name: Check all backend JavaScript syntax
         run: |
-          node --check src/socket.js
-          node --check src/commands/index.js
-          node --check src/commands/menu.js
-          node --check src/commands/extras.js
-          node --check src/lib/message-cache.js
+          find src test -name '*.js' -print0 | xargs -0 -n1 node --check
       - name: Run tests
         run: npm test
