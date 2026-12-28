@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { serializeSessionOperation } from "../src/lib/session-lifecycle.js";
+import { MAX_AUTO_RECONNECT_ATTEMPTS, reconnectDelayMs, serializeSessionOperation } from "../src/lib/session-lifecycle.js";
 
 test("serializes concurrent socket lifecycle operations for one session", async () => {
   const entry = {};
@@ -47,4 +47,14 @@ test("different sessions do not block one another", async () => {
   assert.equal(await second, "independent");
   releaseFirst("done");
   assert.equal(await first, "done");
+});
+
+test("transient reconnect policy is exponential and capped", () => {
+  assert.equal(MAX_AUTO_RECONNECT_ATTEMPTS, 8);
+  assert.equal(reconnectDelayMs(1, 408), 1_500);
+  assert.equal(reconnectDelayMs(2, 408), 3_000);
+  assert.equal(reconnectDelayMs(3, 408), 6_000);
+  assert.equal(reconnectDelayMs(8, 408), 30_000);
+  assert.equal(reconnectDelayMs(1, 515), 400);
+  assert.equal(reconnectDelayMs(99, 408), 30_000);
 });
