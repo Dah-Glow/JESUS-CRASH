@@ -72,7 +72,7 @@ register({
 function directTargetDigits(ctx) {
   const mentioned = mentionsOrQuoted(ctx)[0];
   if (mentioned) return jidDigits(mentioned);
-  return String(ctx.args[0] || "").replace(/\\D/g, "");
+  return String(ctx.args[0] || "").replace(/\D/g, "");
 }
 
 register({

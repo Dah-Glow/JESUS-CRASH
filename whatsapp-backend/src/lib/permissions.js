@@ -8,6 +8,44 @@ export const jidDigits = (jid) =>
     .split(":")[0]
     .replace(/\D/g, "");
 
+export function normalizeIdentityJid(jid) {
+  const raw = String(jid || "").trim();
+  if (!raw) return "";
+  const [userPart, suffix = ""] = raw.split("@");
+  const user = userPart.split(":")[0];
+  return suffix ? `${user}@${suffix.toLowerCase()}` : user;
+}
+
+export async function resolveIdentity(sock, ...jids) {
+  const candidates = new Set();
+  for (const jid of jids) {
+    const normalized = normalizeIdentityJid(jid);
+    if (!normalized) continue;
+    candidates.add(normalized);
+
+    const mapping = sock?.signalRepository?.lidMapping;
+    if (!mapping) continue;
+    try {
+      if (normalized.endsWith("@lid")) {
+        const pn = await mapping.getPNForLID(normalized);
+        if (pn) candidates.add(normalizeIdentityJid(pn));
+      } else if (normalized.endsWith("@s.whatsapp.net")) {
+        const lid = await mapping.getLIDForPN(normalized, { useUSync: false });
+        if (lid) candidates.add(normalizeIdentityJid(lid));
+      }
+    } catch {
+      // One unavailable mapping must not remove the original identity candidate.
+    }
+  }
+  return [...candidates];
+}
+
+export function identityMatches(entry, sock, candidates, targetJids) {
+  const ownerIds = [entry?.phone, sock?.user?.id, sock?.user?.lid, ...(targetJids || [])];
+  const ownerDigits = new Set(ownerIds.map(jidDigits).filter(Boolean));
+  return [...candidates].some((candidate) => ownerDigits.has(jidDigits(candidate)));
+}
+
 export function isOwner(entry, jid) {
   const phone = jidDigits(entry?.phone);
   const target = jidDigits(jid);
@@ -64,5 +102,6 @@ export function mentionsOrQuoted(ctx) {
   const mentioned = context?.mentionedJid || [];
   const targets = [...mentioned];
   if (context?.participant && context.stanzaId) targets.push(context.participant);
+  if (context?.participantAlt && context.stanzaId) targets.push(context.participantAlt);
   return [...new Set(targets.map((jid) => String(jid)).filter(Boolean))];
 }

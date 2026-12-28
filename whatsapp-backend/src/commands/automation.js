@@ -36,7 +36,7 @@ register({
   category: "automation",
   desc: "Show the typing indicator while the bot prepares a reply",
   usage: ".autotyping on | off | status",
-  permission: "staff",
+  permission: "sudo",
   run: (ctx) => simpleToggle(ctx, "autotyping"),
 });
 
@@ -45,7 +45,7 @@ register({
   category: "automation",
   desc: "Mark incoming messages as read automatically",
   usage: ".autoread on | off | status",
-  permission: "staff",
+  permission: "sudo",
   run: (ctx) => simpleToggle(ctx, "autoread"),
 });
 
@@ -54,7 +54,7 @@ register({
   category: "automation",
   desc: "View statuses automatically and optionally react to them",
   usage: ".autostatus on | off | react on | react off | status",
-  permission: "staff",
+  permission: "sudo",
   run: async (ctx) => {
     const sub = String(ctx.args[0] || "").toLowerCase();
     if (sub === "react") {
@@ -76,6 +76,6 @@ register({
   category: "automation",
   desc: "Only answer the owner, sudo users and paired users",
   usage: ".private on | off | status",
-  permission: "staff",
+  permission: "sudo",
   run: (ctx) => simpleToggle(ctx, "privateMode", " Manage access with *.pair*"),
 });

@@ -1,7 +1,7 @@
 import { findCommand } from "./registry.js";
 import { getMenuConfig } from "../lib/menu-store.js";
 import { getState, isTracked } from "../lib/bot-state.js";
-import { isAllowed, isOwner, isStaff } from "../lib/permissions.js";
+import { isAllowed, isOwner, isStaff, resolveIdentity } from "../lib/permissions.js";
 import { enforceBadwords } from "../lib/moderation.js";
 import { logger } from "../lib/logger.js";
 import { stats } from "../store.js";
@@ -55,7 +55,7 @@ function extractContext(msg) {
   );
 }
 
-async function sendAutomaticReaction(sock, msg, emoji, logger) {
+async function sendAutomaticReaction(sock, msg, emoji, logger, entry) {
   const originalKey = msg?.key;
   if (
     !originalKey?.remoteJid ||
@@ -70,8 +70,8 @@ async function sendAutomaticReaction(sock, msg, emoji, logger) {
   // the key from a phone number can make WhatsApp treat it as a different
   // message, so pass the original key (including both alternate identifiers).
   const targetKey = { ...originalKey };
-  const chat = targetKey.remoteJid;
-  const group = chat.endsWith("@g.us");
+  const group = targetKey.remoteJid.endsWith("@g.us");
+  const chat = group ? targetKey.remoteJid : (targetKey.remoteJidAlt || targetKey.remoteJid);
   if (group && !targetKey.participant && !targetKey.participantAlt) {
     logger.warn("automatic group reaction skipped: sender participant is missing", {
       chatType: "group",
@@ -82,9 +82,29 @@ async function sendAutomaticReaction(sock, msg, emoji, logger) {
   }
 
   try {
+    entry.recentReactions ||= new Map();
+    const dedupeKey = `${targetKey.remoteJid}::${targetKey.participant || ""}::${targetKey.id}`;
+    const now = Date.now();
+    for (const [key, seenAt] of entry.recentReactions) {
+      if (now - seenAt > 10 * 60_000) entry.recentReactions.delete(key);
+    }
+    if (entry.recentReactions.has(dedupeKey)) {
+      logger.info("automatic WhatsApp reaction skipped as duplicate", {
+        chatType: group ? "group" : "direct",
+        messageId: targetKey.id,
+      });
+      return false;
+    }
+    entry.recentReactions.set(dedupeKey, now);
+    while (entry.reactionIds && entry.recentReactions.size > 2000) {
+      entry.recentReactions.delete(entry.recentReactions.keys().next().value);
+    }
+
     const sent = await sock.sendMessage(chat, {
       react: { text: emoji, key: targetKey },
     });
+    entry.reactionDeliveries ||= new Map();
+    if (sent?.key?.id) entry.reactionDeliveries.set(sent.key.id, targetKey.id);
     logger.info("automatic WhatsApp reaction accepted by socket", {
       chatType: group ? "group" : "direct",
       messageId: targetKey.id,
@@ -93,6 +113,9 @@ async function sendAutomaticReaction(sock, msg, emoji, logger) {
       hasAlternateChatJid: Boolean(targetKey.remoteJidAlt),
       hasGroupParticipant: Boolean(targetKey.participant || targetKey.participantAlt),
       recipientDeliveryConfirmed: false,
+      socketResponseMessageId: sent?.key?.id || null,
+      originalMessageId: targetKey.id,
+      reactionDeliveryNotYetConfirmed: true,
     });
     return true;
   } catch (error) {
@@ -118,13 +141,21 @@ export async function handleMessage(sock, msg, entry) {
   const isGroup = from.endsWith("@g.us");
   const sender = msg.key.fromMe
     ? sock.user?.id || entry.phone || msg.key.remoteJid
-    : msg.key.participant || msg.key.remoteJid;
+    : msg.key.participantAlt || msg.key.participant || msg.key.remoteJidAlt || msg.key.remoteJid;
+  const senderCandidates = await resolveIdentity(
+    sock,
+    sender,
+    msg.key.participant,
+    msg.key.participantAlt,
+    msg.key.remoteJid,
+    msg.key.remoteJidAlt,
+  );
   const pushname = msg.pushName || "User";
   const reply = (body) => sock.sendMessage(from, { text: body }, { quoted: msg });
 
   const state = getState(entry.sessionKey);
-  const owner = isOwner(entry, sender);
-  const staff = isStaff(entry, state, sender);
+  const owner = senderCandidates.some((jid) => isOwner(entry, jid));
+  const staff = owner || senderCandidates.some((jid) => isStaff(entry, state, jid));
   const context = extractContext(msg);
 
   // React to every incoming DM/group message with a varied emoji. Outgoing
@@ -136,7 +167,7 @@ export async function handleMessage(sock, msg, entry) {
     // Reactions are independent of privateMode and public-command permissions.
     // Await the protocol send so failures are observable instead of silently
     // appearing only on the linked owner's device.
-    await sendAutomaticReaction(sock, msg, emoji, logger);
+    await sendAutomaticReaction(sock, msg, emoji, logger, entry);
   }
 
   // Auto-read: mark it seen before anything else can fail.
@@ -151,7 +182,8 @@ export async function handleMessage(sock, msg, entry) {
 
   // Private mode blocks unsolicited chat, not public bot commands.
   // Every command still passes through its own owner/staff/group permission checks below.
-  if (!isCommand && state.automations.privateMode && !staff && !isAllowed(entry, state, sender)) return;
+  if (!isCommand && state.automations.privateMode && !staff &&
+    !senderCandidates.some((jid) => isAllowed(entry, state, jid))) return;
 
   // Multi-system AI: OFF by default; group responses require an explicit mention.
   if (!isCommand) {
@@ -188,12 +220,48 @@ export async function handleMessage(sock, msg, entry) {
   const catalogue = commands.find((c) => c.name === def.pattern);
   if (catalogue && catalogue.enabled === false) return;
 
-  if (def.permission === "owner" && !owner) {
-    await reply("❌ This command is for the bot *owner only*.");
-    return;
+  const normalizedPermission = def.permission === "staff" ? "sudo" : (def.permission || "everyone");
+  let permissionDecision = "allowed";
+  let deniedReason = null;
+  if (normalizedPermission === "owner" && !owner) {
+    permissionDecision = "denied";
+    deniedReason = "owner";
+  } else if (normalizedPermission === "sudo" && !staff) {
+    permissionDecision = "denied";
+    deniedReason = "sudo";
+  } else if (normalizedPermission === "everyone" && state.automations.privateMode && !owner && !staff) {
+    const allowed = senderCandidates.some((jid) => isAllowed(entry, state, jid));
+    if (!allowed) {
+      permissionDecision = "denied";
+      deniedReason = "private-mode";
+    }
   }
-  if (def.permission === "staff" && !staff) {
-    await reply("❌ This command is for the bot *owner* and *sudo users*.");
+
+  logger.info("command permission decision", {
+    command: def.pattern,
+    chatType: isGroup ? "group" : "private",
+    senderIdentityType: senderCandidates.some((jid) => String(jid).endsWith("@lid")) ? "lid" : "pn",
+    permissionCategory: normalizedPermission,
+    recognizedAs: owner ? "owner" : (staff ? "sudo" : "regular"),
+    publicMode: !state.automations.privateMode,
+    privateMode: state.automations.privateMode,
+    permissionDecision,
+  });
+  if (permissionDecision === "denied") {
+    const message = deniedReason === "owner"
+      ? "❌ This command is for the bot *owner only*."
+      : deniedReason === "sudo"
+        ? "❌ This command is for the bot *owner* and *sudo users*."
+        : "❌ This command requires private-mode access. Ask the owner to add you with *.pair*.";
+    await reply(message);
+    reportExecution({
+      entry,
+      command: def.pattern,
+      status: "denied",
+      latencyMs: 0,
+      output: deniedReason,
+      chatType: isGroup ? "group" : "private",
+    });
     return;
   }
 
@@ -241,6 +309,16 @@ export async function handleMessage(sock, msg, entry) {
   try {
     await def.run(ctx);
     stats.executions += 1;
+    logger.info("command execution success", {
+      command: def.pattern,
+      chatType: isGroup ? "group" : "private",
+      senderIdentityType: senderCandidates.some((jid) => String(jid).endsWith("@lid")) ? "lid" : "pn",
+      permissionCategory: normalizedPermission,
+      recognizedAs: owner ? "owner" : (staff ? "sudo" : "regular"),
+      publicMode: !state.automations.privateMode,
+      privateMode: state.automations.privateMode,
+      latencyMs: Date.now() - started,
+    });
     reportExecution({
       entry,
       command: def.pattern,
@@ -251,7 +329,17 @@ export async function handleMessage(sock, msg, entry) {
     });
   } catch (error) {
     stats.errors += 1;
-    logger.error("command error", { command: def.pattern, error: error.message });
+    logger.error("command execution failure", {
+      command: def.pattern,
+      chatType: isGroup ? "group" : "private",
+      senderIdentityType: senderCandidates.some((jid) => String(jid).endsWith("@lid")) ? "lid" : "pn",
+      permissionCategory: normalizedPermission,
+      recognizedAs: owner ? "owner" : (staff ? "sudo" : "regular"),
+      publicMode: !state.automations.privateMode,
+      privateMode: state.automations.privateMode,
+      errorCategory: error?.name || "Error",
+      error: error.message,
+    });
     await reply(`❌ *${def.pattern}* failed: ${error.message}`).catch(() => {});
     reportExecution({
       entry,

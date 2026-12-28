@@ -16,8 +16,8 @@ test("all extra command names are unique and include requested automations", () 
   assert.ok(names.includes("unreact"));
 });
 
-test("privileged automation controls are restricted to staff", () => {
+test("privileged automation controls are restricted to sudo", () => {
   const byName = new Map(EXTRA_COMMANDS.map((command) => [command.pattern, command]));
-  assert.equal(byName.get("autoreact").permission, "staff");
-  assert.equal(byName.get("anticall").permission, "staff");
+  assert.equal(byName.get("autoreact").permission, "sudo");
+  assert.equal(byName.get("anticall").permission, "sudo");
 });

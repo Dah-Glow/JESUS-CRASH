@@ -293,6 +293,19 @@ async function openSocketUnlocked(entry) {
       const key = item?.key;
       const status = item?.update?.status;
       if (!key?.fromMe || !key.id || status === undefined || status === null) continue;
+      const originalReactionMessageId = entry.reactionDeliveries?.get(key.id);
+      if (originalReactionMessageId) {
+        logger.info("WhatsApp reaction delivery status update", {
+          sessionKey: entry.sessionKey,
+          originalMessageId: originalReactionMessageId,
+          reactionMessageId: key.id,
+          chatRef: protectChatId(entry, key.remoteJid || key.remoteJidAlt),
+          status,
+          statusName: ["ERROR", "PENDING", "SERVER_ACK", "DELIVERY_ACK", "READ", "PLAYED"][status] || "UNKNOWN",
+          recipientDeliveryConfirmed: status >= 3,
+          recipientReadConfirmed: status >= 4,
+        });
+      }
       logger.info("WhatsApp outgoing message status update", {
         sessionKey: entry.sessionKey,
         messageId: key.id,
@@ -311,6 +324,21 @@ async function openSocketUnlocked(entry) {
       const key = item?.key;
       const receipt = item?.receipt || {};
       if (!key?.fromMe || !key.id) continue;
+      const originalReactionMessageId = entry.reactionDeliveries?.get(key.id);
+      if (originalReactionMessageId) {
+        logger.info("WhatsApp reaction per-recipient receipt", {
+          sessionKey: entry.sessionKey,
+          originalMessageId: originalReactionMessageId,
+          reactionMessageId: key.id,
+          chatRef: protectChatId(entry, key.remoteJid || key.remoteJidAlt),
+          recipientRef: protectChatId(entry, receipt.userJid),
+          deliveredAt: receipt.receiptTimestamp || null,
+          readAt: receipt.readTimestamp || null,
+          playedAt: receipt.playedTimestamp || null,
+          recipientDeliveryConfirmed: Boolean(receipt.receiptTimestamp),
+          recipientReadConfirmed: Boolean(receipt.readTimestamp),
+        });
+      }
       logger.info("WhatsApp per-recipient receipt", {
         sessionKey: entry.sessionKey,
         messageId: key.id,

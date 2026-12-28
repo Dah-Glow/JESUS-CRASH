@@ -94,7 +94,7 @@ const EXTRA_COMMANDS = [
   {
     pattern: "autoreact", category: "automation",
     desc: "Toggle automatic emoji reactions for DMs and groups",
-    usage: ".autoreact on | off | dm on | group off | status", permission: "staff",
+    usage: ".autoreact on | off | dm on | group off | status", permission: "sudo",
     run: (ctx) => {
       const scope = String(ctx.args[0] || "").toLowerCase();
       if (scope === "status") {
@@ -142,7 +142,7 @@ const EXTRA_COMMANDS = [
   {
     pattern: "anticall", category: "automation",
     desc: "Automatically reject incoming audio and video calls",
-    usage: ".anticall on | off | status", permission: "staff",
+    usage: ".anticall on | off | status", permission: "sudo",
     run: (ctx) => toggleAutomation(ctx, "antiCall", "Anti-call"),
   },
   {
