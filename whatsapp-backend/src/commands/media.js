@@ -77,6 +77,47 @@ async function createWhatsAppSizedVideoSticker(inputPath, outputPath) {
   throw new Error("This video could not be compressed below WhatsApp's 500 KB sticker limit, even after shortening the clip.");
 }
 
+async function createHighQualityPhotoSticker(inputBuffer) {
+  // WhatsApp stickers are rendered on a 512 x 512 canvas. Keep the subject
+  // as large as possible without cropping it, and downsample high-resolution
+  // originals with Lanczos for clean edges and detail.
+  const maxBytes = 490 * 1024; // leave headroom under WhatsApp's 500 KB ceiling
+  const qualityProfiles = [
+    { size: 512, quality: 100 },
+    { size: 512, quality: 96 },
+    { size: 512, quality: 92 },
+    { size: 512, quality: 88 },
+    { size: 512, quality: 84 },
+    { size: 480, quality: 82 },
+    { size: 448, quality: 80 },
+    { size: 384, quality: 76 },
+    { size: 320, quality: 72 },
+  ];
+
+  let best = null;
+  for (const profile of qualityProfiles) {
+    const output = await sharp(inputBuffer, { limitInputPixels: 100_000_000 })
+      .rotate()
+      .resize(profile.size, profile.size, {
+        fit: "contain",
+        position: "centre",
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+        kernel: sharp.kernel.lanczos3,
+      })
+      .sharpen({ sigma: 0.7, m1: 0.4, m2: 1.2 })
+      .webp({ quality: profile.quality, effort: 6, smartSubsample: true })
+      .toBuffer();
+
+    if (!best || output.length < best.length) best = output;
+    if (output.length <= maxBytes) return output;
+  }
+
+  if (best?.length) {
+    throw new Error("This photo could not be encoded below WhatsApp's 500 KB sticker limit.");
+  }
+  throw new Error("Could not create a WebP sticker from this photo.");
+}
+
 async function makeSticker(ctx) {
   const quoted = await quotedMedia(ctx);
   const ownMessage = ctx.msg?.message || {};
@@ -106,13 +147,14 @@ async function makeSticker(ctx) {
     }
   }
 
-  const webp = await sharp(media.buffer)
-    .rotate()
-    .resize(512, 512, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
-    .webp({ quality: 85 })
-    .toBuffer();
+  if (!media.buffer?.length) return ctx.reply("❌ Failed to download the photo.");
 
-  await ctx.sock.sendMessage(ctx.from, { sticker: webp }, { quoted: ctx.msg });
+  try {
+    const webp = await createHighQualityPhotoSticker(media.buffer);
+    await ctx.sock.sendMessage(ctx.from, { sticker: webp }, { quoted: ctx.msg });
+  } catch (error) {
+    return ctx.reply(`❌ Photo sticker conversion failed: ${error.message}`);
+  }
   return null;
 }
 
@@ -281,14 +323,14 @@ register({
   pattern: "s",
   alias: ["stiker", "stikerin"],
   category: "media",
-  desc: "Convert a replied-to photo into a WebP sticker",
+  desc: "Create a high-quality, full-size WhatsApp sticker from a photo",
   run: makeSticker,
 });
 
 register({
   pattern: "sticker",
   category: "media",
-  desc: "Create a sticker from an image",
+  desc: "Create a high-quality, full-size WhatsApp sticker from an image",
   run: makeSticker,
 });
 
