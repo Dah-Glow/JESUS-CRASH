@@ -45,6 +45,7 @@ function payloadFor(media, buffer) {
 
 register({
   pattern: "vv",
+  alias: ["vv3", "vv3notify"],
   category: "media",
   desc: "Inspect a replied-to media message and show what the bot may access",
   run: async (ctx) => {
@@ -68,6 +69,7 @@ register({
 
 register({
   pattern: "vv2",
+  alias: ["vv3full"],
   category: "media",
   desc: "Send a replied-to media message to your own private chat",
   run: async (ctx) => {

@@ -19,6 +19,7 @@ import "./viewonce.js";
 import "./updates.js";
 import "./ai.js";
 import "./extras.js";
+import "./legacy.js";
 
 const autoReplyCooldown = new Map();
 
@@ -134,11 +135,12 @@ export async function handleMessage(sock, msg, entry) {
   const text = extractText(msg).trim();
   const isStickerEmojiCommand = text === "✌🏻";
   const isCommand = text.startsWith(prefix) || isStickerEmojiCommand;
-  const from = msg.key.remoteJid;
+  const rawFrom = msg.key.remoteJid;
+  const isGroup = rawFrom.endsWith("@g.us");
+  const from = isGroup ? rawFrom : (msg.key.remoteJidAlt || rawFrom);
   if (!from) return;
   if (msg.key?.fromMe && !isCommand) return;
 
-  const isGroup = from.endsWith("@g.us");
   const sender = msg.key.fromMe
     ? sock.user?.id || entry.phone || msg.key.remoteJid
     : msg.key.participantAlt || msg.key.participant || msg.key.remoteJidAlt || msg.key.remoteJid;

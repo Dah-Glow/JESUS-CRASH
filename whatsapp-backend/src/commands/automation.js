@@ -71,7 +71,7 @@ register({
 });
 
 register({
-  pattern: "private",
+  alias: ["privatemode", "mode"],
   alias: ["privatemode"],
   category: "automation",
   desc: "Only answer the owner, sudo users and paired users",

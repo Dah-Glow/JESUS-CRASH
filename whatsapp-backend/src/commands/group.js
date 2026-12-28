@@ -10,6 +10,7 @@ function requireGroup(ctx) {
 
 register({
   pattern: "groupinfo",
+  alias: ["ginfo"],
   category: "group",
   desc: "Display group information",
   run: async (ctx) => {
@@ -29,6 +30,7 @@ register({
 
 register({
   pattern: "admins",
+  alias: ["tagadmins"],
   category: "group",
   desc: "Display group administrators",
   run: async (ctx) => {

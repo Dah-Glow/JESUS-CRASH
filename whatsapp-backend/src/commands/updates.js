@@ -34,7 +34,7 @@ function overviewText(overview, prefix) {
 
 register({
   pattern: "updates",
-  alias: ["updatecheck"],
+  alias: ["updatecheck", "update"],
   category: "tools",
   permission: "owner",
   desc: "Check the command repository for new or changed commands",
