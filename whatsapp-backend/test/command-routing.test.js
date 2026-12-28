@@ -179,7 +179,7 @@ test("direct and group reactions preserve original key and target PN/LID alterna
     entry,
   );
   const direct = sock.sent.find(({ content }) => content.react);
-  assert.equal(direct.jid, "15550003333@s.whatsapp.net");
+  assert.equal(direct.jid, "123456789@lid");
   assert.equal(direct.content.react.key.id, "lid-direct-reaction");
   assert.equal(direct.content.react.key.remoteJid, "123456789@lid");
   assert.equal(direct.content.react.key.remoteJidAlt, "15550003333@s.whatsapp.net");

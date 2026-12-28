@@ -72,7 +72,7 @@ async function sendAutomaticReaction(sock, msg, emoji, logger, entry) {
   // message, so pass the original key (including both alternate identifiers).
   const targetKey = { ...originalKey };
   const group = targetKey.remoteJid.endsWith("@g.us");
-  const chat = group ? targetKey.remoteJid : (targetKey.remoteJidAlt || targetKey.remoteJid);
+  const chat = targetKey.remoteJid;
   if (group && !targetKey.participant && !targetKey.participantAlt) {
     logger.warn("automatic group reaction skipped: sender participant is missing", {
       chatType: "group",
