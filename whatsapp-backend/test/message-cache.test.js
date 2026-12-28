@@ -69,7 +69,7 @@ test("message cache evicts the least-recently-used entry at its size limit", asy
   assertMessage(await cache.get(first.key), first.message);
   await cache.remember(third);
   assert.equal(cache.size, 2);
-  assert.deepEqual(await cache.get(first.key), first.message);
+  assertMessage(await cache.get(first.key), first.message);
   assert.equal(await cache.get(second.key), undefined);
   assertMessage(await cache.get(third.key), third.message);
 });
@@ -122,7 +122,7 @@ test("message cache resolves participantAlt for a group message without mixing s
     message: { conversation: "group content" },
   };
   await cache.remember(original);
-  assert.deepEqual(await cache.get({
+  assertMessage(await cache.get({
     remoteJid: "12345@g.us",
     participant: "15551234567@s.whatsapp.net",
     fromMe: false,
