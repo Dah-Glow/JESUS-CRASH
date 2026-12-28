@@ -86,7 +86,7 @@ test("message cache distinguishes same-ID group messages from different particip
   };
   await cache.remember(first);
   await cache.remember(second);
-  assert.deepEqual(await cache.get(first.key), first.message);
+  assertMessage(await cache.get(first.key), first.message);
   assertMessage(await cache.get(second.key), second.message);
 });
 
@@ -156,14 +156,13 @@ test("message cache restores recent protobuf messages after a process restart", 
     await firstProcessCache.flush();
 
     const restartedCache = createMessageCache({ storageDir });
-    assertMessage(
-      await restartedCache.get({
-        remoteJid: "15551234567@s.whatsapp.net",
-        fromMe: false,
-        id: "PERSISTED",
-      }),
-      item.message,
-    );
+    const restored = await restartedCache.get({
+      remoteJid: "15551234567@s.whatsapp.net",
+      fromMe: false,
+      id: "PERSISTED",
+    });
+    assert.equal(restored.conversation, item.message.conversation);
+    assert.deepEqual(Buffer.from(restored.messageContextInfo.messageSecret), item.message.messageContextInfo.messageSecret);
   } finally {
     await fs.rm(storageDir, { recursive: true, force: true });
   }
