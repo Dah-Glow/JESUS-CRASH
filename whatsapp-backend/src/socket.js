@@ -19,7 +19,7 @@ import { isTracked, trackSent } from "./lib/bot-state.js";
 import { handleStatus } from "./lib/autostatus.js";
 import { ensureDir, maskPhone, sessionDir, setStatus, stats } from "./store.js";
 import { handleMessage } from "./commands/index.js";
-import { createMessageCache } from "./lib/message-cache.js";
+import { createMessageCache, resolveMessageKeyAliases } from "./lib/message-cache.js";
 import { getState } from "./lib/bot-state.js";
 import { serializeSessionOperation } from "./lib/session-lifecycle.js";
 import { closeAuthStore, openSessionAuthState } from "./lib/auth-state.js";
@@ -160,19 +160,22 @@ async function openSocketUnlocked(entry) {
     // lookups. The cache enforces an exact fromMe-aware key match; Baileys v7.3.1
     // itself limits retry-receipt resends to messages sent by this device.
     getMessage: async (key) => {
-      const message = await messageCache.get(key);
-      if (!message) {
-        logger.warn("Baileys message lookup cache miss", {
-          sessionKey: entry.sessionKey,
-          messageId: key?.id || null,
-          fromMe: typeof key?.fromMe === "boolean" ? key.fromMe : null,
-          chatRef: protectChatId(entry, key?.remoteJid),
-          hasRemoteJidAlt: Boolean(key?.remoteJidAlt),
-          hasParticipant: Boolean(key?.participant),
-          hasParticipantAlt: Boolean(key?.participantAlt),
-        });
+      const aliases = await resolveMessageKeyAliases(key, sock?.signalRepository?.lidMapping);
+      for (const candidate of aliases) {
+        const message = await messageCache.get(candidate);
+        if (message) return message;
       }
-      return message;
+      logger.warn("Baileys message lookup cache miss", {
+        sessionKey: entry.sessionKey,
+        messageId: key?.id || null,
+        fromMe: typeof key?.fromMe === "boolean" ? key.fromMe : null,
+        chatRef: protectChatId(entry, key?.remoteJid),
+        hasRemoteJidAlt: Boolean(key?.remoteJidAlt),
+        hasParticipant: Boolean(key?.participant),
+        hasParticipantAlt: Boolean(key?.participantAlt),
+        lidMappingAvailable: Boolean(sock?.signalRepository?.lidMapping),
+      });
+      return undefined;
     },
     });
   } catch (error) {
