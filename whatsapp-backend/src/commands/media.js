@@ -1,10 +1,14 @@
 import { downloadContentFromMessage } from "@whiskeysockets/baileys";
 import sharp from "sharp";
+import ffmpeg from "fluent-ffmpeg";
+import ffmpegInstaller from "@ffmpeg-installer/ffmpeg";
 import TGS from "@boobablopars/tgs-to";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { register } from "./registry.js";
+
+ffmpeg.setFfmpegPath(ffmpegInstaller.path);
 
 async function streamToBuffer(stream) {
   const chunks = [];
@@ -21,12 +25,63 @@ async function quotedMedia(ctx) {
   return { buffer: await streamToBuffer(stream), type };
 }
 
+async function convertVideoToSticker(inputPath, outputPath) {
+  await new Promise((resolve, reject) => {
+    ffmpeg(inputPath)
+      .outputOptions([
+        "-t", "5",
+        "-an",
+        "-vf", "fps=12,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
+        "-c:v", "libwebp",
+        "-lossless", "0",
+        "-q:v", "50",
+        "-compression_level", "6",
+        "-loop", "0",
+        "-preset", "picture",
+        "-vsync", "0",
+      ])
+      .format("webp")
+      .on("end", resolve)
+      .on("error", reject)
+      .save(outputPath);
+  });
+}
+
 async function makeSticker(ctx) {
-  const media = await quotedMedia(ctx);
-  if (!media) return ctx.reply("❌ Reply to a photo or sticker with this command.");
-  if (media.type === "video") return ctx.reply("❌ Video stickers aren't supported yet — send a photo instead.");
+  const quoted = await quotedMedia(ctx);
+  const ownMessage = ctx.msg?.message || {};
+  const directType = ownMessage.imageMessage ? "image" : ownMessage.videoMessage ? "video" : null;
+  const media = quoted || (directType
+    ? {
+        type: directType,
+        buffer: await streamToBuffer(await downloadContentFromMessage(ownMessage[directType + "Message"], directType)),
+      }
+    : null);
+
+  if (!media) return ctx.reply("📸🎥 Send a photo/video with .s as the caption, or reply to a photo/video with .s.");
+
+  if (media.type === "video") {
+    const workDir = await mkdtemp(path.join(tmpdir(), "jesus-crash-video-sticker-"));
+    try {
+      if (!media.buffer?.length) return ctx.reply("❌ Failed to download the video.");
+      const inputPath = path.join(workDir, "input-video.mp4");
+      const outputPath = path.join(workDir, "animated-sticker.webp");
+      await writeFile(inputPath, media.buffer);
+      await convertVideoToSticker(inputPath, outputPath);
+      const sticker = await readFile(outputPath);
+      if (!sticker.length) throw new Error("FFmpeg produced an empty sticker.");
+      if (sticker.length > 500 * 1024) {
+        return ctx.reply("❌ This video creates a sticker larger than WhatsApp's 500 KB limit. Try a shorter or smaller video.");
+      }
+      await ctx.sock.sendMessage(ctx.from, { sticker }, { quoted: ctx.msg });
+      return null;
+    } finally {
+      await rm(workDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
 
   const webp = await sharp(media.buffer)
+    .rotate()
     .resize(512, 512, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
     .webp({ quality: 85 })
     .toBuffer();
