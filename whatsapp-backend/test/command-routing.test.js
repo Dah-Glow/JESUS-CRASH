@@ -85,6 +85,10 @@ test("private mode blocks unsolicited messages but keeps public commands availab
   await handleMessage(sock, createMessage({ remoteJid: chat, id: "friend-ping", text: ".ping" }), entry);
   assert.ok(sock.sent.some(({ jid, content }) => jid === chat && /PONG/i.test(content.text || "")));
 
+  // The menu is explicitly public even while the owner's private-mode toggle is on.
+  await handleMessage(sock, createMessage({ remoteJid: chat, id: "friend-menu", text: ".menu" }), entry);
+  assert.ok(sock.sent.some(({ jid, content }) => jid === chat && /Commands:/i.test(content.text || "")));
+
   // Owner-only commands remain protected.
   await handleMessage(sock, createMessage({ remoteJid: chat, id: "friend-sudo", text: ".sudo list" }), entry);
   assert.match(sock.sent.at(-1).content.text, /owner only/i);
