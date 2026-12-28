@@ -25,7 +25,7 @@ export function sessionDir(key) {
 }
 
 export function hasCredentials(key) {
-  return fs.existsSync(path.join(sessionDir(key), "creds.json"));
+  const dir = sessionDir(key);\n  return fs.existsSync(path.join(dir, "auth.sqlite")) || fs.existsSync(path.join(dir, "creds.json"));
 }
 
 const registryFile = () => path.join(ensureDir(config.dataDir), "registry.json");
