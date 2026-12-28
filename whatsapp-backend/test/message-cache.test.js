@@ -5,6 +5,19 @@ import os from "node:os";
 import path from "node:path";
 import { createMessageCache, resolveMessageKeyAliases } from "../src/lib/message-cache.js";
 
+function comparable(value) {
+  if (value instanceof Uint8Array) return Buffer.from(value);
+  if (Array.isArray(value)) return value.map(comparable);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, comparable(item)]));
+  }
+  return value;
+}
+
+function assertMessage(actual, expected) {
+  assert.deepEqual(comparable(actual), comparable(expected));
+}
+
 const message = (id, text = id, fromMe = false) => ({
   key: { remoteJid: "15550000000@s.whatsapp.net", id, fromMe },
   message: { conversation: text },
@@ -15,7 +28,7 @@ test("message cache returns a decoded copy of the original protobuf by exact Wha
   const item = message("MSG-1", "hello");
   assert.equal(await cache.remember(item), true);
   const restored = await cache.get(item.key);
-  assert.deepEqual(restored, item.message);
+  assertMessage(restored, item.message);
   assert.notEqual(restored, item.message);
 });
 
@@ -32,8 +45,8 @@ test("message cache distinguishes messages with the same ID by fromMe", async ()
   const outgoing = message("SHARED-ID", "outgoing", true);
   await cache.remember(incoming);
   await cache.remember(outgoing);
-  assert.deepEqual(await cache.get(incoming.key), incoming.message);
-  assert.deepEqual(await cache.get(outgoing.key), outgoing.message);
+  assertMessage(await cache.get(incoming.key), incoming.message);
+  assertMessage(await cache.get(outgoing.key), outgoing.message);
 });
 
 test("message cache expires old message bodies", async () => {
@@ -53,12 +66,12 @@ test("message cache evicts the least-recently-used entry at its size limit", asy
   const third = message("MSG-3");
   await cache.remember(first);
   await cache.remember(second);
-  assert.deepEqual(await cache.get(first.key), first.message);
+  assertMessage(await cache.get(first.key), first.message);
   await cache.remember(third);
   assert.equal(cache.size, 2);
   assert.deepEqual(await cache.get(first.key), first.message);
   assert.equal(await cache.get(second.key), undefined);
-  assert.deepEqual(await cache.get(third.key), third.message);
+  assertMessage(await cache.get(third.key), third.message);
 });
 
 test("message cache distinguishes same-ID group messages from different participants", async () => {
@@ -74,7 +87,7 @@ test("message cache distinguishes same-ID group messages from different particip
   await cache.remember(first);
   await cache.remember(second);
   assert.deepEqual(await cache.get(first.key), first.message);
-  assert.deepEqual(await cache.get(second.key), second.message);
+  assertMessage(await cache.get(second.key), second.message);
 });
 
 test("message cache resolves PN/LID alternate JIDs for a direct chat", async () => {
@@ -89,7 +102,7 @@ test("message cache resolves PN/LID alternate JIDs for a direct chat", async () 
     message: { conversation: "LID direct message" },
   };
   await cache.remember(original);
-  assert.deepEqual(await cache.get({
+  assertMessage(await cache.get({
     remoteJid: "15551234567@s.whatsapp.net",
     fromMe: false,
     id: "LID-DM",
@@ -143,7 +156,7 @@ test("message cache restores recent protobuf messages after a process restart", 
     await firstProcessCache.flush();
 
     const restartedCache = createMessageCache({ storageDir });
-    assert.deepEqual(
+    assertMessage(
       await restartedCache.get({
         remoteJid: "15551234567@s.whatsapp.net",
         fromMe: false,
