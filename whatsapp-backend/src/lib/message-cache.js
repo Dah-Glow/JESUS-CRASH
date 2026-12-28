@@ -1,15 +1,35 @@
-const DEFAULT_TTL_MS = 12 * 60 * 60 * 1000;
-const DEFAULT_MAX_ENTRIES = 600;
+import { proto } from "@whiskeysockets/baileys";
 
-function cacheKey(key) {
-  if (!key?.remoteJid || !key?.id) return null;
-  const participant = key.participant || "";
-  return `${key.remoteJid}::${key.fromMe ? "me" : "them"}::${participant}::${key.id}`;
+const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_MAX_ENTRIES = 1000;
+
+function keyVariant(remoteJid, participant, key) {
+  if (!remoteJid || !key?.id || typeof key.fromMe !== "boolean") return null;
+  return JSON.stringify([
+    String(remoteJid),
+    String(participant || ""),
+    String(key.id),
+    key.fromMe,
+  ]);
+}
+
+// PN/LID alternates are treated as alternate addresses for the same message.
+// Keep sender identity and fromMe in every variant to avoid cross-chat matches.
+function cacheKeys(key) {
+  if (!key?.id || typeof key.fromMe !== "boolean") return [];
+  const variants = [
+    keyVariant(key.remoteJid, key.participant, key),
+    keyVariant(key.remoteJid, key.participantAlt, key),
+    keyVariant(key.remoteJidAlt, key.participantAlt || key.participant, key),
+  ];
+  return [...new Set(variants.filter(Boolean))];
 }
 
 /**
- * Bounded, per-session cache used by Baileys getMessage retries.
- * Message bodies stay in memory only; never log or persist decrypted content.
+ * Bounded in-memory message store for Baileys getMessage fallback.
+ * Store protobuf bytes rather than mutable JS objects or JSON. Never persist
+ * message bodies to logs. Baileys 7.2+ persists message-secret entries in the
+ * auth key store; this cache is the message-proto fallback for retry/poll lookups.
  */
 export function createMessageCache({
   ttlMs = DEFAULT_TTL_MS,
@@ -17,40 +37,74 @@ export function createMessageCache({
   now = () => Date.now(),
 } = {}) {
   const entries = new Map();
+  const aliases = new Map();
+
+  function removeEntry(primaryKey) {
+    const item = entries.get(primaryKey);
+    if (!item) return;
+    entries.delete(primaryKey);
+    for (const alias of item.keys) {
+      if (aliases.get(alias) === primaryKey) aliases.delete(alias);
+    }
+  }
 
   function prune() {
     const time = now();
     for (const [id, item] of entries) {
-      if (time - item.savedAt > ttlMs) entries.delete(id);
+      if (time - item.savedAt > ttlMs) removeEntry(id);
     }
     while (entries.size > maxEntries) {
-      entries.delete(entries.keys().next().value);
+      removeEntry(entries.keys().next().value);
     }
   }
 
   return {
     remember(message) {
-      const id = cacheKey(message?.key);
-      if (!id || !message?.message || typeof message.message !== "object") return false;
+      const keys = cacheKeys(message?.key);
+      if (!keys.length || !message?.message || typeof message.message !== "object") return false;
+
+      let encoded;
+      try {
+        encoded = Buffer.from(proto.Message.encode(message.message).finish());
+      } catch {
+        return false;
+      }
+      if (!encoded.length) return false;
+
       prune();
-      entries.delete(id);
-      entries.set(id, { message: message.message, savedAt: now() });
+      const primaryKey = keys[0];
+      // Clear stale aliases belonging to an earlier version of this same message.
+      removeEntry(primaryKey);
+      const item = { keys, encoded, savedAt: now() };
+      entries.set(primaryKey, item);
+      for (const alias of keys) aliases.set(alias, primaryKey);
       prune();
       return true;
     },
     get(key) {
-      const id = cacheKey(key);
-      if (!id) return undefined;
-      const item = entries.get(id);
-      if (!item) return undefined;
-      if (now() - item.savedAt > ttlMs) {
-        entries.delete(id);
-        return undefined;
+      const candidates = cacheKeys(key);
+      if (!candidates.length) return undefined;
+      prune();
+
+      for (const candidate of candidates) {
+        const primaryKey = aliases.get(candidate);
+        if (!primaryKey) continue;
+        const item = entries.get(primaryKey);
+        if (!item || now() - item.savedAt > ttlMs) {
+          removeEntry(primaryKey);
+          continue;
+        }
+        // Refresh insertion order for bounded LRU behavior.
+        entries.delete(primaryKey);
+        entries.set(primaryKey, item);
+        try {
+          return proto.Message.decode(item.encoded);
+        } catch {
+          removeEntry(primaryKey);
+          return undefined;
+        }
       }
-      // Refresh insertion order for a small LRU effect.
-      entries.delete(id);
-      entries.set(id, item);
-      return item.message;
+      return undefined;
     },
     get size() {
       prune();
@@ -58,6 +112,7 @@ export function createMessageCache({
     },
     clear() {
       entries.clear();
+      aliases.clear();
     },
   };
 }
