@@ -1,6 +1,6 @@
 // Serialize connect/close work for one in-memory session entry. Baileys auth
-// state is file-backed, so racing socket creations against the same directory
-// can cause two clients to mutate the same Signal credentials concurrently.
+// state is stored in a per-session SQLite database, so racing socket creation
+// and shutdown can open or close two handles against the same Signal store.
 const sessionQueues = new WeakMap();
 
 export function serializeSessionOperation(entry, operation) {
