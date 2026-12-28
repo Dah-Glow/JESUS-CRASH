@@ -429,6 +429,7 @@ register({
   alias: ["allmenu", "jesus"],
   category: "menu",
   desc: "Show the animated bot menu",
+  permission: "everyone",
 
   run: async (ctx) => {
     const { menu, commands } = getMenuConfig();
