@@ -21,7 +21,7 @@ import { ensureDir, maskPhone, sessionDir, setStatus, stats } from "./store.js";
 import { handleMessage } from "./commands/index.js";
 import { createMessageCache, resolveMessageKeyAliases } from "./lib/message-cache.js";
 import { getState } from "./lib/bot-state.js";
-import { serializeSessionOperation } from "./lib/session-lifecycle.js";
+import { MAX_AUTO_RECONNECT_ATTEMPTS, reconnectDelayMs, serializeSessionOperation } from "./lib/session-lifecycle.js";
 import { closeAuthStore, openSessionAuthState } from "./lib/auth-state.js";
 
 const silent = pino({ level: "fatal" }).child({ level: "fatal" });
@@ -357,6 +357,7 @@ async function openSocketUnlocked(entry) {
     if (connection === "open") {
       entry.registered = true;
       entry.conflicts = 0;
+      entry.consecutiveReconnects = 0;
       // The socket is authoritative for the linked number: a QR session has no
       // phone on the record until this point.
       const linkedPhone = String(sock.user?.id || "").split(":")[0].split("@")[0].replace(/\D/g, "");
@@ -414,6 +415,8 @@ async function openSocketUnlocked(entry) {
       if (conflict) {
         entry.conflicts = (entry.conflicts || 0) + 1;
         entry.manualReconnectRequired = true;
+        entry.code = null;
+        entry.codeExpiresAt = null;
         const message = "Another WhatsApp Web or linked-device connection took over this session (440). Close the competing connection, then use the owner's manual Reconnect action. Automatic retries are stopped to prevent session contention.";
         syncStatus(entry, "failed", { lastError: message }, "Session conflict: manual action required.");
         logger.error("session conflict detected; automatic reconnect stopped", {
@@ -430,6 +433,8 @@ async function openSocketUnlocked(entry) {
         entry.registered = false;
         entry.requiresRelink = true;
         entry.manualReconnectRequired = true;
+        entry.code = null;
+        entry.codeExpiresAt = null;
         syncStatus(
           entry,
           "failed",
@@ -446,6 +451,8 @@ async function openSocketUnlocked(entry) {
 
       if (statusCode === 403 || statusCode === 411) {
         entry.manualReconnectRequired = true;
+        entry.code = null;
+        entry.codeExpiresAt = null;
         const message = statusCode === 411
           ? "WhatsApp reported a multi-device mismatch (411). Review linked devices, then use manual reconnect."
           : "WhatsApp refused this linked device (403). Review the account in the official WhatsApp app, then use manual reconnect.";
@@ -459,15 +466,34 @@ async function openSocketUnlocked(entry) {
 
       stats.reconnects += 1;
       entry.reconnects += 1;
+      entry.consecutiveReconnects = (entry.consecutiveReconnects || 0) + 1;
+      if (entry.consecutiveReconnects > MAX_AUTO_RECONNECT_ATTEMPTS) {
+        entry.manualReconnectRequired = true;
+        const reason = `WhatsApp could not reconnect after ${MAX_AUTO_RECONNECT_ATTEMPTS} automatic attempts. The session and encryption keys were preserved; use the owner's manual Reconnect action or relink only if WhatsApp logged the device out.`;
+        syncStatus(entry, "failed", { lastError: reason }, "Automatic recovery stopped; owner action required.");
+        logger.error("WhatsApp reconnect retry limit reached", {
+          sessionKey: entry.sessionKey,
+          attempts: entry.consecutiveReconnects,
+          lastStatusCode: statusCode ?? null,
+        });
+        return;
+      }
+      const retryDelayMs = reconnectDelayMs(entry.consecutiveReconnects, statusCode);
       syncStatus(
         entry,
         "reconnecting",
         { lastError: message || `Connection closed (${statusCode ?? "unknown"})` },
         "Connection closed — reconnecting.",
       );
+      logger.warn("WhatsApp transient disconnect; bounded reconnect scheduled", {
+        sessionKey: entry.sessionKey,
+        attempt: entry.consecutiveReconnects,
+        maxAttempts: MAX_AUTO_RECONNECT_ATTEMPTS,
+        retryDelayMs,
+        statusCode: statusCode ?? null,
+      });
 
-      // 515 means "restart required" — reconnect immediately.
-      await delay(statusCode === 515 ? 400 : 2500);
+      await delay(retryDelayMs);
       if (entry.closedByUser || entry.sock) return;
       openSocket(entry).catch((error) => {
         stats.errors += 1;
