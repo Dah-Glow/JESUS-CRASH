@@ -9,7 +9,7 @@ import {
 } from "@whiskeysockets/baileys";
 import { logger } from "./logger.js";
 
-async function closeAuthStore(entry) {
+export async function closeAuthStore(entry) {
   await entry.authSavePromise?.catch(() => {});
   const close = entry.authStoreClose;
   entry.authStoreClose = null;
@@ -25,7 +25,7 @@ async function closeAuthStore(entry) {
   }
 }
 
-async function openSessionAuthState(entry, sessionDirPath) {
+export async function openSessionAuthState(entry, sessionDirPath) {
   const dbPath = path.join(sessionDirPath, "auth.sqlite");
   const legacyCredsPath = path.join(sessionDirPath, "creds.json");
   const hasSqlite = existsSync(dbPath);
