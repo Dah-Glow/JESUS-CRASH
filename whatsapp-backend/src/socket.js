@@ -125,7 +125,12 @@ async function openSocketUnlocked(entry) {
     maxEntries: 1000,
   });
   entry.messageCache = messageCache;
-  await messageCache.ready;
+  try {
+    await messageCache.ready;
+  } catch (error) {
+    await closeAuthStore(entry).catch(() => {});
+    throw error;
+  }
 
   let version;
   try {
@@ -369,13 +374,28 @@ async function openSocketUnlocked(entry) {
     }
 
     if (connection === "close") {
+      await serializeSessionOperation(entry, async () => {
+        if (entry.sock !== sock) return;
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const message = String(lastDisconnect?.error?.message || "");
       entry.sock = null;
-      await closeAuthStore(entry).catch((error) => {
-        logger.error("auth store flush after disconnect failed", {
+      try {
+        await closeAuthStore(entry);
+      } catch (error) {
+        entry.manualReconnectRequired = true;
+        syncStatus(entry, "failed", {
+          lastError: "Authentication database did not close cleanly. Automatic reconnect stopped to prevent simultaneous access to session keys.",
+        }, "Authentication store close failed; manual investigation required.");
+        logger.error("auth store flush after disconnect failed; reconnect stopped", {
           sessionKey: entry.sessionKey,
           statusCode: statusCode ?? null,
+          error: String(error?.message || error).slice(0, 200),
+        });
+        return;
+      }
+      await entry.messageCache?.flush?.().catch((error) => {
+        logger.warn("message cache flush after disconnect failed", {
+          sessionKey: entry.sessionKey,
           error: String(error?.message || error).slice(0, 200),
         });
       });
@@ -453,6 +473,7 @@ async function openSocketUnlocked(entry) {
         stats.errors += 1;
         syncStatus(entry, "failed", { lastError: error.message }, "Reconnect failed.");
         logger.error("reconnect failed", { sessionKey: entry.sessionKey, error: error.message });
+      });
       });
     }
   });
