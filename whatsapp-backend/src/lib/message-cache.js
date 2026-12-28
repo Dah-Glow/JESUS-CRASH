@@ -224,3 +224,43 @@ export function createMessageCache({
     },
   };
 }
+
+/**
+ * Add only PN/LID alternates returned by this session's Baileys mapping store.
+ * These are lookup aliases, not a JID rewrite: the original key and direction
+ * remain unchanged, and the cache still checks chat, sender, id and fromMe.
+ */
+export async function resolveMessageKeyAliases(key, lidMapping) {
+  const variants = [{ ...key }];
+  if (!key || !lidMapping) return variants;
+
+  const fields = [
+    ["remoteJid", "remoteJidAlt"],
+    ["participant", "participantAlt"],
+  ];
+
+  for (const [sourceField, alternateField] of fields) {
+    const address = key[sourceField];
+    if (typeof address !== "string" || !address || key[alternateField]) continue;
+
+    let mapped = null;
+    try {
+      if (address.endsWith("@lid") && typeof lidMapping.getPNForLID === "function") {
+        mapped = await lidMapping.getPNForLID(address);
+      } else if (
+        address.endsWith("@s.whatsapp.net") &&
+        typeof lidMapping.getLIDForPN === "function"
+      ) {
+        mapped = await lidMapping.getLIDForPN(address);
+      }
+    } catch {
+      mapped = null;
+    }
+
+    if (typeof mapped === "string" && mapped && mapped !== address) {
+      variants.push({ ...key, [alternateField]: mapped });
+    }
+  }
+
+  return variants;
+}
