@@ -84,7 +84,13 @@ export async function openSessionAuthState(entry, sessionDirPath) {
         });
         return await useSqliteAuthState({ dbPath });
       } catch (error) {
-        if (temporary) await Promise.resolve(temporary.close()).catch(() => {});
+        if (temporary) {
+          try {
+            await temporary.close();
+          } catch {
+            // Keep the original migration error; source credentials are untouched.
+          }
+        }
         await rm(temporaryDbPath, { force: true }).catch(() => {});
         await rm(`${temporaryDbPath}-wal`, { force: true }).catch(() => {});
         await rm(`${temporaryDbPath}-shm`, { force: true }).catch(() => {});
