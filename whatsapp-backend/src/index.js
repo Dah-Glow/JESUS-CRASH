@@ -1,10 +1,11 @@
 import crypto from "node:crypto";
 import express from "express";
 import { delay } from "@whiskeysockets/baileys";
+import { readFile } from "node:fs/promises";
 import { config } from "./config.js";
 import { logger } from "./lib/logger.js";
 import { hasCredentials, rehydrate, sessions, setStatus, stats } from "./store.js";
-import { openSocket } from "./socket.js";
+import { closeSocket, openSocket } from "./socket.js";
 import { loadMenuConfig } from "./lib/menu-store.js";
 import { loadSettings } from "./lib/settings.js";
 import { deleteBackup, downloadBackup, listBackups, uploadBackup } from "./lib/mega.js";
@@ -17,6 +18,17 @@ import updatesRouter from "./routes/updates.js";
 import { activateInstalled, startUpdateScheduler } from "./lib/update-manager.js";
 
 process.umask(0o077);
+
+// Report the package actually installed in Render, not only package.json's range.
+let installedBaileysVersion = "unknown";
+try {
+  const installedPackage = JSON.parse(
+    await readFile(new URL("../node_modules/@whiskeysockets/baileys/package.json", import.meta.url), "utf8"),
+  );
+  installedBaileysVersion = installedPackage.version || "unknown";
+} catch (error) {
+  logger.warn("could not read installed Baileys version", { error: error.message });
+}
 
 const app = express();
 app.disable("x-powered-by");
@@ -51,6 +63,7 @@ app.get("/health", (_req, res) => {
   res.json({
     ok: true,
     version: config.version,
+    baileysVersion: installedBaileysVersion,
     uptimeSeconds: Math.floor((Date.now() - stats.startedAt) / 1000),
     sessions: sessions.size,
     connected: [...sessions.values()].filter((s) => s.status === "connected").length,
@@ -77,6 +90,7 @@ app.get("/api/stats", (_req, res) => {
     pairings: stats.pairings,
     qrCodes: stats.qrCodes,
     version: config.version,
+    baileysVersion: installedBaileysVersion,
   });
 });
 
@@ -133,7 +147,21 @@ startUpdateScheduler();
 // Bring stored sessions back online after a restart, staggered so a fresh boot
 // never opens every socket at once. Each session keeps its own credentials.
 async function resumeStoredSessions() {
-  const stored = [...sessions.values()].filter((entry) => hasCredentials(entry.sessionKey));
+  const stored = [...sessions.values()].filter((entry) =>
+    hasCredentials(entry.sessionKey) &&
+    !entry.manualReconnectRequired &&
+    !entry.requiresRelink
+  );
+  const stopped = [...sessions.values()].filter((entry) =>
+    hasCredentials(entry.sessionKey) &&
+    (entry.manualReconnectRequired || entry.requiresRelink)
+  );
+  if (stopped.length) {
+    logger.warn("not auto-resuming sessions that require owner action", {
+      count: stopped.length,
+      sessionKeys: stopped.map((entry) => entry.sessionKey),
+    });
+  }
   if (!stored.length) return;
   logger.info(`resuming ${stored.length} stored session(s)`);
   for (const entry of stored) {
@@ -153,10 +181,28 @@ const server = app.listen(config.port, () => {
   resumeStoredSessions().catch((error) => logger.error("session resume crashed", { error: error.message }));
 });
 
+let shutdownPromise = null;
 function shutdown(signal) {
-  logger.info(`received ${signal}, closing`);
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 8000).unref();
+  if (shutdownPromise) return shutdownPromise;
+  shutdownPromise = (async () => {
+    logger.info(`received ${signal}, flushing auth writes and closing WhatsApp sockets`);
+    server.close();
+    const results = await Promise.allSettled(
+      [...sessions.values()].map((entry) => closeSocket(entry)),
+    );
+    const failed = results.filter((result) => result.status === "rejected").length;
+    logger.info("graceful WhatsApp shutdown complete", {
+      sessions: results.length,
+      closeFailures: failed,
+      credentialsDeleted: false,
+    });
+    process.exit(0);
+  })();
+  setTimeout(() => {
+    logger.error("graceful shutdown deadline reached", { signal });
+    process.exit(1);
+  }, 12_000).unref();
+  return shutdownPromise;
 }
 
 process.on("SIGTERM", () => shutdown("SIGTERM"));
