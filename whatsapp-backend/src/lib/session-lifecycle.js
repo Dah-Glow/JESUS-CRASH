@@ -20,3 +20,11 @@ export function serializeSessionOperation(entry, operation) {
     if (sessionQueues.get(entry) === tail) sessionQueues.delete(entry);
   });
 }
+
+export const MAX_AUTO_RECONNECT_ATTEMPTS = 8;
+
+export function reconnectDelayMs(attempt, statusCode) {
+  if (statusCode === 515) return 400;
+  const safeAttempt = Math.max(1, Math.min(Number(attempt) || 1, MAX_AUTO_RECONNECT_ATTEMPTS));
+  return Math.min(30_000, 1_500 * 2 ** (safeAttempt - 1));
+}
