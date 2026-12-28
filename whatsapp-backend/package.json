@@ -6,7 +6,7 @@
   "description": "Persistent Baileys service for JESUS-CRASH-V2 — QR and pairing-code authentication, session registry and the command engine.",
   "main": "src/index.js",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.18.0"
   },
   "scripts": {
     "start": "node src/index.js",
