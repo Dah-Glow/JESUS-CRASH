@@ -159,7 +159,6 @@ async function resumeStoredSessions() {
   if (stopped.length) {
     logger.warn("not auto-resuming sessions that require owner action", {
       count: stopped.length,
-      sessionKeys: stopped.map((entry) => entry.sessionKey),
     });
   }
   if (!stored.length) return;
