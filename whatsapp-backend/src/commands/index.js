@@ -55,6 +55,56 @@ function extractContext(msg) {
   );
 }
 
+async function sendAutomaticReaction(sock, msg, emoji, logger) {
+  const originalKey = msg?.key;
+  if (
+    !originalKey?.remoteJid ||
+    !originalKey?.id ||
+    originalKey.fromMe !== false
+  ) {
+    return false;
+  }
+
+  // Keep Baileys' original message key intact. In v7, remoteJid/participant
+  // may be LIDs, while the *Alt fields* hold their PN counterparts. Rebuilding
+  // the key from a phone number can make WhatsApp treat it as a different
+  // message, so pass the original key (including both alternate identifiers).
+  const targetKey = { ...originalKey };
+  const chat = targetKey.remoteJid;
+  const group = chat.endsWith("@g.us");
+  if (group && !targetKey.participant && !targetKey.participantAlt) {
+    logger.warn("automatic group reaction skipped: sender participant is missing", {
+      chatType: "group",
+      messageId: targetKey.id,
+      hasParticipantAlt: Boolean(targetKey.participantAlt),
+    });
+    return false;
+  }
+
+  try {
+    const sent = await sock.sendMessage(chat, {
+      react: { text: emoji, key: targetKey },
+    });
+    logger.info("automatic WhatsApp reaction accepted by socket", {
+      chatType: group ? "group" : "direct",
+      messageId: targetKey.id,
+      reactionMessageId: sent?.key?.id || null,
+      usedLid: String(chat).endsWith("@lid"),
+      hasAlternateChatJid: Boolean(targetKey.remoteJidAlt),
+      hasGroupParticipant: Boolean(targetKey.participant || targetKey.participantAlt),
+      recipientDeliveryConfirmed: false,
+    });
+    return true;
+  } catch (error) {
+    logger.warn("automatic WhatsApp reaction send failed", {
+      chatType: group ? "group" : "direct",
+      messageId: targetKey.id,
+      error: String(error?.message || error).slice(0, 200),
+    });
+    return false;
+  }
+}
+
 export async function handleMessage(sock, msg, entry) {
   const { menu, commands } = getMenuConfig();
   const prefix = menu?.prefix || ".";
@@ -83,9 +133,10 @@ export async function handleMessage(sock, msg, entry) {
     (isGroup ? state.automations.autoReactGroups !== false : state.automations.autoReactDms !== false);
   if (!msg.key?.fromMe && reactEnabled) {
     const emoji = AUTO_REACTION_EMOJIS[Math.floor(Math.random() * AUTO_REACTION_EMOJIS.length)];
-    sock.sendMessage(from, { react: { text: emoji, key: msg.key } }).catch((error) =>
-      logger.warn("automatic message reaction failed", { error: error.message }),
-    );
+    // Reactions are independent of privateMode and public-command permissions.
+    // Await the protocol send so failures are observable instead of silently
+    // appearing only on the linked owner's device.
+    await sendAutomaticReaction(sock, msg, emoji, logger);
   }
 
   // Auto-read: mark it seen before anything else can fail.
