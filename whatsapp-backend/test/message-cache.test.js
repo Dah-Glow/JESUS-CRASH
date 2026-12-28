@@ -13,20 +13,20 @@ const message = (id, text = id, fromMe = false) => ({
 test("message cache returns a decoded copy of the original protobuf by exact WhatsApp key", async () => {
   const cache = createMessageCache();
   const item = message("MSG-1", "hello");
-  assert.equal(cache.remember(item), true);
-  const restored = cache.get(item.key);
+  assert.equal(await cache.remember(item), true);
+  const restored = await cache.get(item.key);
   assert.deepEqual(restored, item.message);
   assert.notEqual(restored, item.message);
 });
 
-test("message cache returns undefined for a cache miss or malformed key", () => {
+test("message cache returns undefined for a cache miss or malformed key", async () => {
   const cache = createMessageCache();
   assert.equal(await cache.get({ remoteJid: "x@s.whatsapp.net", id: "missing", fromMe: false }), undefined);
   assert.equal(await cache.get({ id: "missing", fromMe: false }), undefined);
   assert.equal(await cache.get({ remoteJid: "x@s.whatsapp.net", id: "missing" }), undefined);
 });
 
-test("message cache distinguishes messages with the same ID by fromMe", () => {
+test("message cache distinguishes messages with the same ID by fromMe", async () => {
   const cache = createMessageCache();
   const incoming = message("SHARED-ID", "incoming", false);
   const outgoing = message("SHARED-ID", "outgoing", true);
@@ -36,7 +36,7 @@ test("message cache distinguishes messages with the same ID by fromMe", () => {
   assert.deepEqual(await cache.get(outgoing.key), outgoing.message);
 });
 
-test("message cache expires old message bodies", () => {
+test("message cache expires old message bodies", async () => {
   let time = 1000;
   const cache = createMessageCache({ ttlMs: 50, now: () => time });
   const item = message("MSG-2");
@@ -46,7 +46,7 @@ test("message cache expires old message bodies", () => {
   assert.equal(cache.size, 0);
 });
 
-test("message cache evicts the least-recently-used entry at its size limit", () => {
+test("message cache evicts the least-recently-used entry at its size limit", async () => {
   const cache = createMessageCache({ maxEntries: 2 });
   const first = message("MSG-1");
   const second = message("MSG-2");
@@ -56,12 +56,12 @@ test("message cache evicts the least-recently-used entry at its size limit", () 
   assert.deepEqual(await cache.get(first.key), first.message);
   await cache.remember(third);
   assert.equal(cache.size, 2);
-  assert.deepEqual(cache.get(first.key), first.message);
+  assert.deepEqual(await cache.get(first.key), first.message);
   assert.equal(await cache.get(second.key), undefined);
   assert.deepEqual(await cache.get(third.key), third.message);
 });
 
-test("message cache distinguishes same-ID group messages from different participants", () => {
+test("message cache distinguishes same-ID group messages from different participants", async () => {
   const cache = createMessageCache();
   const first = {
     key: { remoteJid: "12345@g.us", participant: "111@s.whatsapp.net", fromMe: false, id: "COLLISION" },
@@ -77,7 +77,7 @@ test("message cache distinguishes same-ID group messages from different particip
   assert.deepEqual(await cache.get(second.key), second.message);
 });
 
-test("message cache resolves PN/LID alternate JIDs for a direct chat", () => {
+test("message cache resolves PN/LID alternate JIDs for a direct chat", async () => {
   const cache = createMessageCache();
   const original = {
     key: {
@@ -96,7 +96,7 @@ test("message cache resolves PN/LID alternate JIDs for a direct chat", () => {
   }), original.message);
 });
 
-test("message cache resolves participantAlt for a group message without mixing senders", () => {
+test("message cache resolves participantAlt for a group message without mixing senders", async () => {
   const cache = createMessageCache();
   const original = {
     key: {
