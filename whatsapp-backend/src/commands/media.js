@@ -25,16 +25,16 @@ async function quotedMedia(ctx) {
   return { buffer: await streamToBuffer(stream), type };
 }
 
-async function convertVideoToSticker(inputPath, outputPath) {
+async function convertVideoToSticker(inputPath, outputPath, { duration, fps, size, quality }) {
   await new Promise((resolve, reject) => {
     ffmpeg(inputPath)
       .outputOptions([
-        "-t", "5",
+        "-t", String(duration),
         "-an",
-        "-vf", "fps=12,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
+        "-vf", `fps=${fps},scale=${size}:${size}:force_original_aspect_ratio=decrease,pad=${size}:${size}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`,
         "-c:v", "libwebp",
         "-lossless", "0",
-        "-q:v", "50",
+        "-q:v", String(quality),
         "-compression_level", "6",
         "-loop", "0",
         "-preset", "picture",
@@ -45,6 +45,36 @@ async function convertVideoToSticker(inputPath, outputPath) {
       .on("error", reject)
       .save(outputPath);
   });
+}
+
+async function createWhatsAppSizedVideoSticker(inputPath, outputPath) {
+  // Try to preserve a useful opening segment first. If it is still too large,
+  // progressively shorten the segment and reduce frame rate, dimensions and quality.
+  const attempts = [
+    { duration: 5, fps: 12, size: 512, quality: 50 },
+    { duration: 5, fps: 10, size: 512, quality: 40 },
+    { duration: 5, fps: 8, size: 384, quality: 35 },
+    { duration: 4, fps: 8, size: 384, quality: 30 },
+    { duration: 3, fps: 7, size: 320, quality: 30 },
+    { duration: 2, fps: 6, size: 320, quality: 25 },
+    { duration: 1, fps: 5, size: 256, quality: 20 },
+  ];
+  const maxBytes = 490 * 1024; // leave headroom below WhatsApp's 500 KB cap
+  let lastError;
+
+  for (const settings of attempts) {
+    await rm(outputPath, { force: true }).catch(() => {});
+    try {
+      await convertVideoToSticker(inputPath, outputPath, settings);
+      const sticker = await readFile(outputPath);
+      if (sticker.length > 0 && sticker.length <= maxBytes) return sticker;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  if (lastError) throw lastError;
+  throw new Error("This video could not be compressed below WhatsApp's 500 KB sticker limit, even after shortening the clip.");
 }
 
 async function makeSticker(ctx) {
@@ -67,12 +97,8 @@ async function makeSticker(ctx) {
       const inputPath = path.join(workDir, "input-video.mp4");
       const outputPath = path.join(workDir, "animated-sticker.webp");
       await writeFile(inputPath, media.buffer);
-      await convertVideoToSticker(inputPath, outputPath);
-      const sticker = await readFile(outputPath);
+      const sticker = await createWhatsAppSizedVideoSticker(inputPath, outputPath);
       if (!sticker.length) throw new Error("FFmpeg produced an empty sticker.");
-      if (sticker.length > 500 * 1024) {
-        return ctx.reply("❌ This video creates a sticker larger than WhatsApp's 500 KB limit. Try a shorter or smaller video.");
-      }
       await ctx.sock.sendMessage(ctx.from, { sticker }, { quoted: ctx.msg });
       return null;
     } finally {
