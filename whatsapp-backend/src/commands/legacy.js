@@ -35,86 +35,86 @@ function requireText(ctx, label) {
     ctx.reply(`❌ Provide text for ${label}.`);
     return null;
   }
-
-  register({
-    pattern: "openai",
-    alias: ["chatgpt", "gpt3", "opengpt"],
-    category: "ai",
-    desc: "Ask the configured AI assistant",
-    usage: ".openai <question>",
-    permission: "everyone",
-    run: runConfiguredAi,
-  });
-
-  register({
-    pattern: "deepseek",
-    alias: ["seekai", "deep"],
-    category: "ai",
-    desc: "Ask the configured AI assistant",
-    usage: ".deepseek <question>",
-    permission: "everyone",
-    run: runConfiguredAi,
-  });
-
-  register({
-    pattern: "metaai",
-    alias: ["xeon"],
-    category: "ai",
-    desc: "Ask the configured AI assistant",
-    usage: ".metaai <question>",
-    permission: "everyone",
-    run: runConfiguredAi,
-  });
-
-  register({
-    pattern: "play",
-    alias: ["mp3", "ytmp3"],
-    category: "download",
-    desc: "Search YouTube and send an audio result",
-    usage: ".play <search or YouTube URL>",
-    permission: "everyone",
-    run: async (ctx) => {
-      try {
-        const resolved = await resolveYouTube(ctx);
-        if (!resolved) return null;
-        const format = ytdl.chooseFormat(resolved.info.formats, { quality: "highestaudio", filter: "audioonly" });
-        if (!format?.url) throw new Error("No downloadable audio format");
-        await ctx.sock.sendMessage(ctx.from, {
-          audio: { url: format.url },
-          mimetype: "audio/mpeg",
-        }, { quoted: ctx.msg });
-        return ctx.reply(`🎵 *${resolved.info.videoDetails.title}*`);
-      } catch (error) {
-        return ctx.reply(`❌ YouTube download failed: ${String(error?.message || error).slice(0, 180)}`);
-      }
-    },
-  });
-
-  register({
-    pattern: "song",
-    alias: ["mp4", "video", "play3"],
-    category: "download",
-    desc: "Search YouTube and send a video result",
-    usage: ".song <search or YouTube URL>",
-    permission: "everyone",
-    run: async (ctx) => {
-      try {
-        const resolved = await resolveYouTube(ctx);
-        if (!resolved) return null;
-        const format = ytdl.chooseFormat(resolved.info.formats, { quality: "highestvideo", filter: "audioandvideo" });
-        if (!format?.url) throw new Error("No downloadable video format");
-        await ctx.sock.sendMessage(ctx.from, {
-          video: { url: format.url },
-          caption: `🎬 *${resolved.info.videoDetails.title}*`,
-        }, { quoted: ctx.msg });
-        return null;
-      } catch (error) {
-        return ctx.reply(`❌ YouTube download failed: ${String(error?.message || error).slice(0, 180)}`);
-      }
-    },
-  });
   return text;
 }
+
+register({
+  pattern: "openai",
+  alias: ["chatgpt", "gpt3", "opengpt"],
+  category: "ai",
+  desc: "Ask the configured AI assistant",
+  usage: ".openai <question>",
+  permission: "everyone",
+  run: runConfiguredAi,
+});
+
+register({
+  pattern: "deepseek",
+  alias: ["seekai", "deep"],
+  category: "ai",
+  desc: "Ask the configured AI assistant",
+  usage: ".deepseek <question>",
+  permission: "everyone",
+  run: runConfiguredAi,
+});
+
+register({
+  pattern: "metaai",
+  alias: ["xeon"],
+  category: "ai",
+  desc: "Ask the configured AI assistant",
+  usage: ".metaai <question>",
+  permission: "everyone",
+  run: runConfiguredAi,
+});
+
+register({
+  pattern: "play",
+  alias: ["mp3", "ytmp3"],
+  category: "download",
+  desc: "Search YouTube and send an audio result",
+  usage: ".play <search or YouTube URL>",
+  permission: "everyone",
+  run: async (ctx) => {
+    try {
+      const resolved = await resolveYouTube(ctx);
+      if (!resolved) return null;
+      const format = ytdl.chooseFormat(resolved.info.formats, { quality: "highestaudio", filter: "audioonly" });
+      if (!format?.url) throw new Error("No downloadable audio format");
+      await ctx.sock.sendMessage(ctx.from, {
+        audio: { url: format.url },
+        mimetype: "audio/mpeg",
+      }, { quoted: ctx.msg });
+      return ctx.reply(`🎵 *${resolved.info.videoDetails.title}*`);
+    } catch (error) {
+      return ctx.reply(`❌ YouTube download failed: ${String(error?.message || error).slice(0, 180)}`);
+    }
+  },
+});
+
+register({
+  pattern: "song",
+  alias: ["mp4", "video", "play3"],
+  category: "download",
+  desc: "Search YouTube and send a video result",
+  usage: ".song <search or YouTube URL>",
+  permission: "everyone",
+  run: async (ctx) => {
+    try {
+      const resolved = await resolveYouTube(ctx);
+      if (!resolved) return null;
+      const format = ytdl.chooseFormat(resolved.info.formats, { quality: "highestvideo", filter: "audioandvideo" });
+      if (!format?.url) throw new Error("No downloadable video format");
+      await ctx.sock.sendMessage(ctx.from, {
+        video: { url: format.url },
+        caption: `🎬 *${resolved.info.videoDetails.title}*`,
+      }, { quoted: ctx.msg });
+      return null;
+    } catch (error) {
+      return ctx.reply(`❌ YouTube download failed: ${String(error?.message || error).slice(0, 180)}`);
+    }
+  },
+});
 
 register({
   pattern: "repo",
