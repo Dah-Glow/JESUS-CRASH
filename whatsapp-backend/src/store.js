@@ -44,6 +44,8 @@ function persist() {
         connectedAt: entry.connectedAt,
         registered: Boolean(entry.registered),
         greetedAt: entry.greetedAt || null,
+        requiresRelink: Boolean(entry.requiresRelink),
+        manualReconnectRequired: Boolean(entry.manualReconnectRequired),
       };
     }
     fs.writeFileSync(registryFile(), JSON.stringify(data, null, 2));
@@ -74,6 +76,8 @@ export function createEntry({ sessionKey, userId, method, phone, name }) {
     pairing: null,
     registered: false,
     greetedAt: null,
+    requiresRelink: false,
+    manualReconnectRequired: false,
   };
   sessions.set(sessionKey, entry);
   persist();
@@ -113,6 +117,8 @@ export function publicEntry(entry) {
     phoneMasked: maskPhone(entry.phone),
     connectedAt: entry.connectedAt,
     lastError: entry.lastError,
+    requiresRelink: Boolean(entry.requiresRelink),
+    manualReconnectRequired: Boolean(entry.manualReconnectRequired),
     lastSeenAt: entry.lastSeenAt,
     createdAt: entry.createdAt,
     reconnects: entry.reconnects,
@@ -169,6 +175,8 @@ export function rehydrate() {
       // Only a timestamp written after a successful send counts as greeted, so
       // sessions from before this field existed still get exactly one delivery.
       greetedAt: meta.greetedAt || null,
+      requiresRelink: Boolean(meta.requiresRelink),
+      manualReconnectRequired: Boolean(meta.manualReconnectRequired),
     });
   }
   logger.info(`rehydrated ${dirs.length} stored session(s)`);
