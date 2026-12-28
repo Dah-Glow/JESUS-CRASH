@@ -138,9 +138,15 @@ export async function openSocket(entry) {
     retryRequestDelayMs: 250,
     maxRetries: 5,
     syncFullHistory: false,
-    // WhatsApp asks for original message content when it retries a delivery.
-    // A bounded cache returns the exact message proto or undefined on a miss.
-    getMessage: async (key) => messageCache.get(key),
+    // Keep Baileys' own retry cache enabled and bounded. v7.2+ also stores
+    // message secrets in the auth key store, improving encrypted retry delivery.
+    recentMessageCache: { maxMessages: 512, ttlMs: 12 * 60 * 60 * 1000 },
+    // Retry receipts must only be answered with messages this device sent.
+    // Returning a received message here can cause incorrect/unsafe resend behavior.
+    getMessage: async (key) => {
+      if (!key?.fromMe) return undefined;
+      return messageCache.get(key);
+    },
   });
 
   entry.sock = sock;
@@ -199,6 +205,22 @@ export async function openSocket(entry) {
   });
 
   sock.ev.on("creds.update", saveCreds);
+
+  // Record real-time delivery receipts for the owner's outgoing messages.
+  // This logs identifiers/status only; never message text or encryption material.
+  sock.ev.on("messages.update", (updates) => {
+    if (entry.sock !== sock || !Array.isArray(updates)) return;
+    for (const item of updates) {
+      const key = item?.key;
+      const status = item?.update?.status;
+      if (!key?.fromMe || !key.id || status === undefined) continue;
+      logger.info("outgoing WhatsApp delivery status", {
+        sessionKey: entry.sessionKey,
+        messageId: key.id,
+        status,
+      });
+    }
+  });
 
   sock.ev.on("connection.update", async (update) => {
     // A newer socket replaced this one — its events must not drive the session.
