@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createMessageCache } from "../src/lib/message-cache.js";
+import { createMessageCache, resolveMessageKeyAliases } from "../src/lib/message-cache.js";
 
 const message = (id, text = id, fromMe = false) => ({
   key: { remoteJid: "15550000000@s.whatsapp.net", id, fromMe },
@@ -154,4 +154,34 @@ test("message cache restores recent protobuf messages after a process restart", 
   } finally {
     await fs.rm(storageDir, { recursive: true, force: true });
   }
+});
+
+test("uses the session's Baileys mapping to add a PN alternate to a LID lookup", async () => {
+  const key = {
+    remoteJid: "123456@lid",
+    id: "MAPPED-LID",
+    fromMe: false,
+  };
+  const aliases = await resolveMessageKeyAliases(key, {
+    getPNForLID: async (lid) => lid === "123456@lid" ? "15551234567@s.whatsapp.net" : null,
+  });
+  assert.equal(aliases.length, 2);
+  assert.equal(aliases[0].remoteJid, "123456@lid");
+  assert.equal(aliases[1].remoteJid, "123456@lid");
+  assert.equal(aliases[1].remoteJidAlt, "15551234567@s.whatsapp.net");
+});
+
+test("uses the session's Baileys mapping to add the LID alternate for a group participant", async () => {
+  const key = {
+    remoteJid: "12345@g.us",
+    participant: "15551234567@s.whatsapp.net",
+    id: "MAPPED-GROUP",
+    fromMe: false,
+  };
+  const aliases = await resolveMessageKeyAliases(key, {
+    getLIDForPN: async (pn) => pn === "15551234567@s.whatsapp.net" ? "123456@lid" : null,
+  });
+  assert.equal(aliases.length, 2);
+  assert.equal(aliases[1].participantAlt, "123456@lid");
+  assert.equal(aliases[1].remoteJid, "12345@g.us");
 });
