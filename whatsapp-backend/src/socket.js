@@ -1,4 +1,4 @@
-import fs from "node:fs";
+import { createHmac } from "node:crypto";
 import pino from "pino";
 import QRCode from "qrcode";
 import {
@@ -21,6 +21,7 @@ import { ensureDir, maskPhone, sessionDir, setStatus, stats } from "./store.js";
 import { handleMessage } from "./commands/index.js";
 import { createMessageCache } from "./lib/message-cache.js";
 import { getState } from "./lib/bot-state.js";
+import { serializeSessionOperation } from "./lib/session-lifecycle.js";
 
 const silent = pino({ level: "fatal" }).child({ level: "fatal" });
 
@@ -103,10 +104,16 @@ async function renderQr(entry, qr) {
 
 // Opens (or reopens) the Baileys socket for an entry. Credentials are reused —
 // the session directory is never wiped here.
-export async function openSocket(entry) {
-  // One socket per session: a second one would take the account over and fight
-  // the first for the same credentials.
+async function openSocketUnlocked(entry) {
+  // A logged-out device needs an explicit owner reset/relink; never recreate
+  // an identity automatically from a failed persisted session.
+  if (entry.requiresRelink) {
+    throw new Error("WhatsApp removed this linked device. Explicitly delete this session, then pair the number again.");
+  }
+
+  // All open/close operations are serialized per session by the exported wrapper.
   if (entry.sock) return entry.sock;
+  entry.manualReconnectRequired = false;
 
   const dir = ensureDir(sessionDir(entry.sessionKey));
   const { state, saveCreds } = await useMultiFileAuthState(dir);
@@ -136,16 +143,28 @@ export async function openSocket(entry) {
     connectTimeoutMs: 60_000,
     keepAliveIntervalMs: 30_000,
     retryRequestDelayMs: 250,
-    maxRetries: 5,
+    maxMsgRetryCount: 5,
     syncFullHistory: false,
-    // Keep Baileys' own retry cache enabled and bounded. v7.2+ also stores
-    // message secrets in the auth key store, improving encrypted retry delivery.
+    // Baileys' native cache handles recent outgoing retry receipts. The auth
+    // key store persists v7.2+ message-secret entries across restarts.
     recentMessageCache: { maxMessages: 512, ttlMs: 12 * 60 * 60 * 1000 },
-    // Retry receipts must only be answered with messages this device sent.
-    // Returning a received message here can cause incorrect/unsafe resend behavior.
+    // getMessage is also a fallback for message-secret/poll and older-message
+    // lookups. The cache enforces an exact fromMe-aware key match; Baileys v7.3.1
+    // itself limits retry-receipt resends to messages sent by this device.
     getMessage: async (key) => {
-      if (!key?.fromMe) return undefined;
-      return messageCache.get(key);
+      const message = messageCache.get(key);
+      if (!message) {
+        logger.warn("Baileys message lookup cache miss", {
+          sessionKey: entry.sessionKey,
+          messageId: key?.id || null,
+          fromMe: typeof key?.fromMe === "boolean" ? key.fromMe : null,
+          chatRef: protectChatId(entry, key?.remoteJid),
+          hasRemoteJidAlt: Boolean(key?.remoteJidAlt),
+          hasParticipant: Boolean(key?.participant),
+          hasParticipantAlt: Boolean(key?.participantAlt),
+        });
+      }
+      return message;
     },
   });
 
@@ -157,18 +176,44 @@ export async function openSocket(entry) {
   // output later instead of guessing at message ids.
   const rawSendMessage = sock.sendMessage.bind(sock);
   sock.sendMessage = async (jid, content, options) => {
-    const result = await rawSendMessage(jid, content, options);
+    const startedAt = Date.now();
+    const sendContext = {
+      sessionKey: entry.sessionKey,
+      chatRef: protectChatId(entry, jid),
+      chatType: String(jid || "").endsWith("@g.us") ? "group" : "direct-or-other",
+      socketOpen: sock?.ws?.isOpen === true,
+    };
+    logger.info("outgoing WhatsApp message send started", sendContext);
     try {
-      messageCache.remember(result);
-    } catch {
-      /* retry-cache writes must never break a successful send */
+      const result = await rawSendMessage(jid, content, options);
+      let cacheStored = false;
+      try {
+        cacheStored = messageCache.remember(result);
+      } catch {
+        /* cache writes must never break a successful send */
+      }
+      try {
+        if (result?.key?.id) trackSent(entry.sessionKey, result.key.remoteJid || jid, result.key);
+      } catch {
+        /* tracking must never break a send */
+      }
+      logger.info("outgoing WhatsApp message accepted by socket; awaiting receipts", {
+        ...sendContext,
+        messageId: result?.key?.id || null,
+        cacheStored,
+        elapsedMs: Date.now() - startedAt,
+        recipientDeliveryConfirmed: false,
+      });
+      return result;
+    } catch (error) {
+      logger.error("outgoing WhatsApp message send failed", {
+        ...sendContext,
+        elapsedMs: Date.now() - startedAt,
+        errorName: error?.name || "Error",
+        error: String(error?.message || error).slice(0, 240),
+      });
+      throw error;
     }
-    try {
-      if (result?.key?.id) trackSent(entry.sessionKey, result.key.remoteJid || jid, result.key);
-    } catch {
-      /* tracking must never break a send */
-    }
-    return result;
   };
 
   // Reject incoming WhatsApp calls automatically when anti-call is enabled.
@@ -204,20 +249,53 @@ export async function openSocket(entry) {
     }
   });
 
-  sock.ev.on("creds.update", saveCreds);
+  // Serialize credential snapshots so overlapping creds.update events cannot
+  // race writes to the same multi-file auth directory.
+  sock.ev.on("creds.update", () => {
+    const previousSave = entry.authSavePromise || Promise.resolve();
+    const currentSave = previousSave.catch(() => {}).then(() => saveCreds());
+    entry.authSavePromise = currentSave.catch((error) => {
+      logger.error("WhatsApp credential persistence failed", {
+        sessionKey: entry.sessionKey,
+        error: String(error?.message || error).slice(0, 240),
+      });
+    });
+  });
 
-  // Record real-time delivery receipts for the owner's outgoing messages.
-  // This logs identifiers/status only; never message text or encryption material.
   sock.ev.on("messages.update", (updates) => {
     if (entry.sock !== sock || !Array.isArray(updates)) return;
     for (const item of updates) {
       const key = item?.key;
       const status = item?.update?.status;
-      if (!key?.fromMe || !key.id || status === undefined) continue;
-      logger.info("outgoing WhatsApp delivery status", {
+      if (!key?.fromMe || !key.id || status === undefined || status === null) continue;
+      logger.info("WhatsApp outgoing message status update", {
         sessionKey: entry.sessionKey,
         messageId: key.id,
+        chatRef: protectChatId(entry, key.remoteJid || key.remoteJidAlt),
         status,
+        statusName: ["ERROR", "PENDING", "SERVER_ACK", "DELIVERY_ACK", "READ", "PLAYED"][status] || "UNKNOWN",
+        recipientDeliveryConfirmed: status >= 3,
+        recipientReadConfirmed: status >= 4,
+      });
+    }
+  });
+
+  sock.ev.on("message-receipt.update", (updates) => {
+    if (entry.sock !== sock || !Array.isArray(updates)) return;
+    for (const item of updates) {
+      const key = item?.key;
+      const receipt = item?.receipt || {};
+      if (!key?.fromMe || !key.id) continue;
+      logger.info("WhatsApp per-recipient receipt", {
+        sessionKey: entry.sessionKey,
+        messageId: key.id,
+        chatRef: protectChatId(entry, key.remoteJid || key.remoteJidAlt),
+        recipientRef: protectChatId(entry, receipt.userJid),
+        deliveredAt: receipt.receiptTimestamp || null,
+        readAt: receipt.readTimestamp || null,
+        playedAt: receipt.playedTimestamp || null,
+        recipientDeliveryConfirmed: Boolean(receipt.receiptTimestamp),
+        recipientReadConfirmed: Boolean(receipt.readTimestamp),
       });
     }
   });
@@ -234,7 +312,16 @@ export async function openSocket(entry) {
       return;
     }
 
-    const { connection, lastDisconnect, qr, isNewLogin } = update;
+    const { connection, lastDisconnect, qr, isNewLogin, loginFailure } = update;
+
+    if (loginFailure) {
+      logger.error("WhatsApp login failure", {
+        sessionKey: entry.sessionKey,
+        kind: loginFailure.kind || "unknown",
+        reason: String(loginFailure.reason || "").slice(0, 160),
+        code: loginFailure.code ?? null,
+      });
+    }
 
     if (qr) await renderQr(entry, qr);
 
@@ -279,61 +366,47 @@ export async function openSocket(entry) {
         /conflict|replaced/i.test(message);
       if (conflict) {
         entry.conflicts = (entry.conflicts || 0) + 1;
-
-        // A deploy starts the new instance while the old one still holds the
-        // same credentials, so the account is briefly claimed twice. The loser
-        // is gone within seconds — retry before declaring the session dead.
-        if (entry.conflicts <= 3) {
-          syncStatus(
-            entry,
-            "reconnecting",
-            { lastError: "Another linked device took over this WhatsApp account. Retrying." },
-            "Session conflict — retrying.",
-          );
-          logger.warn("session conflict — retrying", {
-            sessionKey: entry.sessionKey,
-            conflicts: entry.conflicts,
-          });
-          await delay(20_000);
-          if (entry.closedByUser || entry.sock) return;
-          openSocket(entry).catch((error) => {
-            stats.errors += 1;
-            syncStatus(entry, "failed", { lastError: error.message }, "Reconnect failed.");
-            logger.error("reconnect failed", { sessionKey: entry.sessionKey, error: error.message });
-          });
-          return;
-        }
-
-        syncStatus(
-          entry,
-          "failed",
-          { lastError: "Another linked device took over this WhatsApp account. Close the other session, then reconnect." },
-          "Session conflict: another device took over this WhatsApp account.",
-        );
-        logger.warn("session conflict — not reconnecting", {
+        entry.manualReconnectRequired = true;
+        const message = "Another WhatsApp Web or linked-device connection took over this session (440). Close the competing connection, then use the owner's manual Reconnect action. Automatic retries are stopped to prevent session contention.";
+        syncStatus(entry, "failed", { lastError: message }, "Session conflict: manual action required.");
+        logger.error("session conflict detected; automatic reconnect stopped", {
           sessionKey: entry.sessionKey,
+          statusCode: statusCode ?? null,
           conflicts: entry.conflicts,
         });
         return;
       }
 
-      // Logged out from the phone: the stored credentials are dead. Remove them
-      // so the number can be linked again, and allow a fresh pairing code.
-      if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
+      // A confirmed logout requires a new pairing. Preserve the auth directory
+      // for inspection; do not silently erase identity or Signal keys.
+      if (statusCode === DisconnectReason.loggedOut || statusCode === 401 || statusCode === 516) {
         entry.registered = false;
-        entry.greetedAt = null;
-        try {
-          fs.rmSync(sessionDir(entry.sessionKey), { recursive: true, force: true });
-        } catch (error) {
-          logger.warn("logged-out credentials cleanup failed", { error: error.message });
-        }
+        entry.requiresRelink = true;
+        entry.manualReconnectRequired = true;
         syncStatus(
           entry,
           "failed",
-          { lastError: "Logged out from WhatsApp. Link this number again." },
-          "Logged out from WhatsApp.",
+          { lastError: "WhatsApp removed this linked device. Credentials were preserved. The owner must explicitly delete this session and link it again." },
+          "WhatsApp logged this linked device out; manual relinking is required.",
         );
-        logger.warn("session logged out", { sessionKey: entry.sessionKey });
+        logger.error("WhatsApp session requires explicit relinking", {
+          sessionKey: entry.sessionKey,
+          statusCode: statusCode ?? null,
+          credentialsPreserved: true,
+        });
+        return;
+      }
+
+      if (statusCode === 403 || statusCode === 411) {
+        entry.manualReconnectRequired = true;
+        const message = statusCode === 411
+          ? "WhatsApp reported a multi-device mismatch (411). Review linked devices, then use manual reconnect."
+          : "WhatsApp refused this linked device (403). Review the account in the official WhatsApp app, then use manual reconnect.";
+        syncStatus(entry, "failed", { lastError: message }, "WhatsApp refused the connection; manual action required.");
+        logger.error("non-retryable WhatsApp connection refusal", {
+          sessionKey: entry.sessionKey,
+          statusCode,
+        });
         return;
       }
 
@@ -446,15 +519,30 @@ export async function requestPairingCodeFor(entry, phone) {
   return { code, expiresAt: entry.codeExpiresAt };
 }
 
-export async function closeSocket(entry, { logout = false } = {}) {
+async function closeSocketUnlocked(entry, { logout = false } = {}) {
   entry.closedByUser = true;
   const sock = entry.sock;
   entry.sock = null;
+  await entry.authSavePromise?.catch(() => {});
   if (!sock) return;
   try {
     if (logout) await sock.logout();
     else sock.end(undefined);
   } catch (error) {
-    logger.warn("socket close failed", { error: error.message });
+    logger.warn("socket close failed", { sessionKey: entry.sessionKey, error: error.message });
   }
+}
+
+export function openSocket(entry) {
+  return serializeSessionOperation(entry, () => openSocketUnlocked(entry));
+}
+
+export function closeSocket(entry, options = {}) {
+  return serializeSessionOperation(entry, () => closeSocketUnlocked(entry, options));
+}
+
+function protectChatId(entry, jid) {
+  if (!jid) return null;
+  const salt = config.secret || entry.sessionKey;
+  return createHmac("sha256", salt).update(String(jid)).digest("hex").slice(0, 20);
 }
