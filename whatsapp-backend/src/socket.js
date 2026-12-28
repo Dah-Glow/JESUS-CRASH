@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import path from "node:path";
 import pino from "pino";
 import QRCode from "qrcode";
 import {
@@ -118,8 +119,13 @@ async function openSocketUnlocked(entry) {
   const dir = ensureDir(sessionDir(entry.sessionKey));
   const { state, saveCreds } = await useMultiFileAuthState(dir);
   // Keep the retry cache on the session entry so it survives socket reconnects.
-  const messageCache = entry.messageCache || createMessageCache();
+  const messageCache = entry.messageCache || createMessageCache({
+    storageDir: path.join(dir, "message-cache"),
+    ttlMs: 24 * 60 * 60 * 1000,
+    maxEntries: 1000,
+  });
   entry.messageCache = messageCache;
+  await messageCache.ready;
 
   let version;
   try {
@@ -152,7 +158,7 @@ async function openSocketUnlocked(entry) {
     // lookups. The cache enforces an exact fromMe-aware key match; Baileys v7.3.1
     // itself limits retry-receipt resends to messages sent by this device.
     getMessage: async (key) => {
-      const message = messageCache.get(key);
+      const message = await messageCache.get(key);
       if (!message) {
         logger.warn("Baileys message lookup cache miss", {
           sessionKey: entry.sessionKey,
@@ -188,9 +194,13 @@ async function openSocketUnlocked(entry) {
       const result = await rawSendMessage(jid, content, options);
       let cacheStored = false;
       try {
-        cacheStored = messageCache.remember(result);
-      } catch {
-        /* cache writes must never break a successful send */
+        cacheStored = await messageCache.remember(result);
+      } catch (cacheError) {
+        logger.warn("sent message cache persistence failed", {
+          sessionKey: entry.sessionKey,
+          messageId: result?.key?.id || null,
+          error: String(cacheError?.message || cacheError).slice(0, 200),
+        });
       }
       try {
         if (result?.key?.id) trackSent(entry.sessionKey, result.key.remoteJid || jid, result.key);
@@ -430,6 +440,26 @@ async function openSocketUnlocked(entry) {
     }
   });
 
+  // Persist history-sync messages too. Baileys may later ask getMessage for
+  // an older parent message when resolving an encrypted add-on or retry.
+  sock.ev.on("messaging-history.set", async ({ messages = [] } = {}) => {
+    if (entry.sock !== sock || !Array.isArray(messages)) return;
+    for (const message of messages) {
+      if (!message?.key?.remoteJid || !message?.message) continue;
+      await messageCache.remember(message).catch((error) => {
+        logger.warn("history message cache persistence failed", {
+          sessionKey: entry.sessionKey,
+          messageId: message.key.id || null,
+          error: String(error?.message || error).slice(0, 200),
+        });
+      });
+    }
+    logger.info("WhatsApp history messages cached for exact fallback lookups", {
+      sessionKey: entry.sessionKey,
+      count: messages.length,
+    });
+  });
+
   // Deduplicate re-delivered upserts, while still accepting commands typed
   // from the linked phone. Those self-authored commands commonly arrive as append.
   entry.recentMessageIds ||= new Map();
@@ -448,7 +478,13 @@ async function openSocketUnlocked(entry) {
         if (timestamp && Date.now() - timestamp * 1000 > 120_000) continue;
       }
 
-      messageCache.remember(msg);
+      await messageCache.remember(msg).catch((cacheError) => {
+        logger.warn("received message cache persistence failed", {
+          sessionKey: entry.sessionKey,
+          messageId: msg.key.id || null,
+          error: String(cacheError?.message || cacheError).slice(0, 200),
+        });
+      });
 
       const messageId = msg.key.id;
       if (messageId) {
@@ -524,6 +560,9 @@ async function closeSocketUnlocked(entry, { logout = false } = {}) {
   const sock = entry.sock;
   entry.sock = null;
   await entry.authSavePromise?.catch(() => {});
+  await entry.messageCache?.flush?.().catch((error) => {
+    logger.warn("message cache flush failed", { sessionKey: entry.sessionKey, error: error.message });
+  });
   if (!sock) return;
   try {
     if (logout) await sock.logout();
