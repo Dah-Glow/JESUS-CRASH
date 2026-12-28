@@ -177,7 +177,7 @@ async function openSocketUnlocked(entry) {
     });
   } catch (error) {
     entry.authStoreClose = null;
-    await close().catch(() => {});
+    try { await close(); } catch { /* preserve the original socket error */ }
     throw error;
   }
 
@@ -267,7 +267,7 @@ async function openSocketUnlocked(entry) {
   });
 
   // Serialize credential snapshots so overlapping creds.update events cannot
-  // race writes to the same multi-file auth directory.
+  // race writes to the same per-session SQLite database.
   sock.ev.on("creds.update", () => {
     const previousSave = entry.authSavePromise || Promise.resolve();
     const currentSave = previousSave.catch(() => {}).then(() => saveCreds());
