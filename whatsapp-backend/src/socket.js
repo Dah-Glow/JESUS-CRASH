@@ -13,7 +13,7 @@ import {
 import { config } from "./config.js";
 import { logger } from "./lib/logger.js";
 import { deliverConnectedMessage } from "./lib/connected-message.js";
-import { shouldProcessMessage } from "./lib/message-routing.js";
+import { shouldCacheMessageUpsert, shouldProcessMessage } from "./lib/message-routing.js";
 import { reportConnection } from "./lib/report.js";
 import { isTracked, trackSent } from "./lib/bot-state.js";
 import { handleStatus } from "./lib/autostatus.js";
@@ -484,21 +484,26 @@ async function openSocketUnlocked(entry) {
       if (!msg?.message || !msg?.key?.remoteJid) continue;
 
       const outgoingPhoneMessage = payload.type === "append" && msg.key.fromMe;
-      if (payload.type !== "notify" && !outgoingPhoneMessage) continue;
+      const phoneRetryResend = Boolean(msg.requestId);
+      if (!shouldCacheMessageUpsert(payload.type, msg)) continue;
+
+      // A requested retry copy may represent an old original message. Persist
+      // it before the stale-command guard, then never execute it as a command.
+      await messageCache.remember(msg).catch((cacheError) => {
+        logger.warn("received or retry message cache persistence failed", {
+          sessionKey: entry.sessionKey,
+          messageId: msg.key.id || null,
+          requestIdPresent: phoneRetryResend,
+          error: String(cacheError?.message || cacheError).slice(0, 200),
+        });
+      });
+      if (phoneRetryResend) continue;
 
       if (outgoingPhoneMessage) {
         const timestamp = Number(msg.messageTimestamp || 0);
         // Never replay old synced messages as commands after a restart.
         if (timestamp && Date.now() - timestamp * 1000 > 120_000) continue;
       }
-
-      await messageCache.remember(msg).catch((cacheError) => {
-        logger.warn("received message cache persistence failed", {
-          sessionKey: entry.sessionKey,
-          messageId: msg.key.id || null,
-          error: String(cacheError?.message || cacheError).slice(0, 200),
-        });
-      });
 
       const messageId = msg.key.id;
       if (messageId) {
