@@ -558,6 +558,18 @@ async function openSocketUnlocked(entry) {
   sock.ev.on("messages.upsert", async (payload) => {
     if (entry.sock !== sock) return;
     const messages = Array.isArray(payload?.messages) ? payload.messages : [];
+    logger.info("WhatsApp messages.upsert received", {
+      sessionKey: entry.sessionKey,
+      upsertType: payload?.type || "unknown",
+      messageCount: messages.length,
+      incomingCount: messages.filter((item) => item?.key?.fromMe === false).length,
+      outgoingCount: messages.filter((item) => item?.key?.fromMe === true).length,
+      missingDirectionCount: messages.filter((item) => typeof item?.key?.fromMe !== "boolean").length,
+      jidTypes: [...new Set(messages.map((item) => {
+        const jid = String(item?.key?.remoteJid || "");
+        return jid.endsWith("@g.us") ? "group" : jid.endsWith("@lid") ? "lid" : jid.endsWith("@s.whatsapp.net") ? "pn" : jid ? "other" : "missing";
+      }))],
+    });
     for (const msg of messages) {
       if (!msg?.message || !msg?.key?.remoteJid) continue;
 
@@ -577,9 +589,11 @@ async function openSocketUnlocked(entry) {
       });
       if (phoneRetryResend) continue;
 
-      if (outgoingPhoneMessage) {
+      if (payload.type === "append") {
         const timestamp = Number(msg.messageTimestamp || 0);
-        // Never replay old synced messages as commands after a restart.
+        // Append may contain live messages from either WhatsApp app as well as
+        // old history. Accept recent append events regardless of fromMe, while
+        // preventing old synchronized history from being replayed as commands.
         if (timestamp && Date.now() - timestamp * 1000 > 120_000) continue;
       }
 
