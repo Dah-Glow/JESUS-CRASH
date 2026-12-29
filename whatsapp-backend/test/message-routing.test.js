@@ -31,14 +31,26 @@ test("caches Baileys phone retry copies even when the original message is old", 
   assert.equal(shouldCacheMessageUpsert("append", retryCopy), true);
 });
 
-test("does not cache unrelated append messages or empty upserts", () => {
+test("accepts inbound append messages from PN and LID chats", () => {
   assert.equal(shouldCacheMessageUpsert("append", {
-    key: { fromMe: false, remoteJid: "friend@s.whatsapp.net", id: "other" },
-    message: { conversation: "other" },
-  }), false);
-  assert.equal(shouldCacheMessageUpsert("notify", {
-    key: { fromMe: false, remoteJid: "friend@s.whatsapp.net", id: "notify" },
-    message: { conversation: "normal inbound" },
+    key: { fromMe: false, remoteJid: "friend@s.whatsapp.net", id: "messenger-append" },
+    message: { conversation: "incoming from Messenger" },
   }), true);
+  assert.equal(shouldCacheMessageUpsert("append", {
+    key: { fromMe: false, remoteJid: "123456789@lid", remoteJidAlt: "15550003333@s.whatsapp.net", id: "business-append" },
+    message: { conversation: "incoming from Business" },
+  }), true);
+  assert.equal(shouldCacheMessageUpsert("append", {
+    key: { fromMe: true, remoteJid: "friend@s.whatsapp.net", id: "owner-append" },
+    message: { conversation: ".menu" },
+  }), true);
+});
+
+test("rejects malformed upserts without a message or chat JID", () => {
   assert.equal(shouldCacheMessageUpsert("notify", { key: { remoteJid: "friend@s.whatsapp.net" } }), false);
+  assert.equal(shouldCacheMessageUpsert("append", { key: { id: "missing-chat" }, message: { conversation: "hello" } }), false);
+  assert.equal(shouldCacheMessageUpsert("history", {
+    key: { fromMe: false, remoteJid: "friend@s.whatsapp.net", id: "history" },
+    message: { conversation: "history item" },
+  }), false);
 });
