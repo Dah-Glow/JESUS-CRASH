@@ -55,6 +55,26 @@ test("owner can run .menu in a different chat from the linked account", async ()
   assert.ok(sock.sent.some(({ jid, content }) => jid === chat && content.text?.includes("MENU")));
 });
 
+test("direct LID chat replies keep the original remoteJid instead of rewriting to remoteJidAlt", async () => {
+  const sock = createSocket();
+  const lid = "123456789@lid";
+  const pn = "15550003333@s.whatsapp.net";
+
+  await handleMessage(
+    sock,
+    createMessage({
+      remoteJid: lid,
+      remoteJidAlt: pn,
+      id: "lid-menu",
+      text: ".menu",
+    }),
+    createEntry("lid-reply-route"),
+  );
+
+  assert.ok(sock.sent.some(({ jid, content }) => jid === lid && content.text?.includes("MENU")));
+  assert.equal(sock.sent.some(({ jid, content }) => jid === pn && content.text?.includes("MENU")), false);
+});
+
 test("other users can run commands while public mode is enabled", async () => {
   const sock = createSocket();
   const chat = "friend@s.whatsapp.net";
