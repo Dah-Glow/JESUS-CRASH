@@ -573,7 +573,6 @@ async function openSocketUnlocked(entry) {
     for (const msg of messages) {
       if (!msg?.message || !msg?.key?.remoteJid) continue;
 
-      const outgoingPhoneMessage = payload.type === "append" && msg.key.fromMe;
       const phoneRetryResend = Boolean(msg.requestId);
       if (!shouldCacheMessageUpsert(payload.type, msg)) continue;
 
