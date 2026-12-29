@@ -137,7 +137,10 @@ export async function handleMessage(sock, msg, entry) {
   const isCommand = text.startsWith(prefix) || isStickerEmojiCommand;
   const rawFrom = msg.key.remoteJid;
   const isGroup = rawFrom.endsWith("@g.us");
-  const from = isGroup ? rawFrom : (msg.key.remoteJidAlt || rawFrom);
+  // Use Baileys' original chat JID for sends and quoted keys. PN/LID
+  // alternates are identity aliases only; rewriting the destination can make
+  // a valid incoming message reply to an address WhatsApp will not route.
+  const from = rawFrom;
   if (!from) return;
   if (msg.key?.fromMe && !isCommand) return;
 
