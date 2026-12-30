@@ -10,7 +10,6 @@ try {
 } catch {}
 
 const dir = path.join(config.dataDir, "statistics");
-fs.mkdirSync(dir, { recursive: true });
 const fileFor = (key) => path.join(dir, `${String(key || "default").replace(/[^a-zA-Z0-9_-]/g, "_")}.json`);
 
 function fresh() {
@@ -28,6 +27,7 @@ function read(key) {
 }
 function write(key, data) {
   data.updatedAt = new Date().toISOString();
+  fs.mkdirSync(dir, { recursive: true });
   const file = fileFor(key);
   const temp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(temp, JSON.stringify(data, null, 2), { mode: 0o600 });
