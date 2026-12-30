@@ -6,6 +6,7 @@ import { enforceBadwords } from "../lib/moderation.js";
 import { logger } from "../lib/logger.js";
 import { stats } from "../store.js";
 import { reportExecution } from "../lib/report.js";
+import { recordCommand, getBotStatistics } from "../lib/bot-statistics.js";
 import "./basic.js";
 import "./group.js";
 import "./media.js";
@@ -20,6 +21,36 @@ import "./updates.js";
 import "./ai.js";
 import "./extras.js";
 import "./legacy.js";
+import { register } from "./registry.js";
+
+register({
+  pattern: "create",
+  category: "system",
+  desc: "Show persistent WhatsApp connection, uptime, restart and usage statistics",
+  permission: "owner",
+  run: async (ctx) => {
+    const s = getBotStatistics(ctx.entry.sessionKey, ctx.entry.status || "unknown");
+    const date = (value) => value ? new Date(value).toLocaleString() : "Not recorded yet";
+    const body = [
+      `📡 Connection: *${s.currentStatus.toUpperCase()}*`,
+      `⏱️ Current connected time: *${s.connectionDuration}*`,
+      `🗓️ First connected: *${date(s.firstConnectedAt)}*`,
+      `🔌 WhatsApp disconnects: *${s.whatsappDisconnects}*`,
+      `🔄 Successful reconnects: *${s.successfulReconnects}*`,
+      `💥 Detected crashes: *${s.crashes}*`,
+      `♻️ Backend starts/restarts: *${s.restarts}*`,
+      `⌛ Total downtime: *${s.downtime}*`,
+      `📴 Last disconnected: *${date(s.lastDisconnectedAt)}*`,
+      `🟢 Last reconnected: *${date(s.lastReconnectedAt)}*`,
+      `📨 Messages processed: *${s.messagesProcessed}*`,
+      `⚙️ Commands executed: *${s.commandsExecuted}*`,
+      `⚠️ Errors: *${s.errors}*`,
+      `🤖 Bot version: *${process.env.npm_package_version || "package version unavailable"}*`,
+      `📦 Baileys: *${s.baileysVersion}*`,
+    ].join("\\n");
+    return replyPanel(ctx, "BOT STATISTICS", body, "📊");
+  },
+});
 
 const autoReplyCooldown = new Map();
 
