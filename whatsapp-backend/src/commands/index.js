@@ -48,7 +48,7 @@ register({
       `🤖 Bot version: *${process.env.npm_package_version || "package version unavailable"}*`,
       `📦 Baileys: *${s.baileysVersion}*`,
     ].join("\n");
-    return replyPanel(ctx, "BOT STATISTICS", body, "📊");
+    return ctx.reply(`📊 *BOT STATISTICS*\n\n${body}`);
   },
 });
 
