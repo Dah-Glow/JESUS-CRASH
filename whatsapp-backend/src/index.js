@@ -190,7 +190,8 @@ function shutdown(signal) {
     const results = await Promise.allSettled(
       [...sessions.values()].map((entry) => closeSocket(entry)),
     );
-    const failed = results.filter((result) => result.status === "rejected").length;\n    for (const entry of sessions.values()) markProcessStopped(entry.sessionKey);
+    const failed = results.filter((result) => result.status === "rejected").length;
+    for (const entry of sessions.values()) markProcessStopped(entry.sessionKey);
     logger.info("graceful WhatsApp shutdown complete", {
       sessions: results.length,
       closeFailures: failed,
