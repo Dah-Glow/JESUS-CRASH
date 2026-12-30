@@ -343,6 +343,7 @@ export async function handleMessage(sock, msg, entry) {
 
   const started = Date.now();
   try {
+    recordCommand(entry.sessionKey);
     await def.run(ctx);
     stats.executions += 1;
     logger.info("command execution success", {
@@ -365,6 +366,7 @@ export async function handleMessage(sock, msg, entry) {
     });
   } catch (error) {
     stats.errors += 1;
+    recordError(entry.sessionKey);
     logger.error("command execution failure", {
       command: def.pattern,
       chatType: isGroup ? "group" : "private",
