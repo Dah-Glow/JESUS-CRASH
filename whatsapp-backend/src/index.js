@@ -16,6 +16,7 @@ import configRouter from "./routes/config.js";
 import botRouter from "./routes/bot.js";
 import updatesRouter from "./routes/updates.js";
 import { activateInstalled, startUpdateScheduler } from "./lib/update-manager.js";
+import { recordProcessStart, markProcessStopped } from "./lib/bot-statistics.js";
 
 process.umask(0o077);
 
@@ -189,7 +190,7 @@ function shutdown(signal) {
     const results = await Promise.allSettled(
       [...sessions.values()].map((entry) => closeSocket(entry)),
     );
-    const failed = results.filter((result) => result.status === "rejected").length;
+    const failed = results.filter((result) => result.status === "rejected").length;\n    for (const entry of sessions.values()) markProcessStopped(entry.sessionKey);
     logger.info("graceful WhatsApp shutdown complete", {
       sessions: results.length,
       closeFailures: failed,
