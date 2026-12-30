@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { config } from "./config.js";
 import { logger } from "./lib/logger.js";
+import { recordProcessStart } from "./lib/bot-statistics.js";
 
 // In-memory registry of live sockets, mirrored to disk so metadata survives a restart.
 export const sessions = new Map();
@@ -82,6 +83,7 @@ export function createEntry({ sessionKey, userId, method, phone, name }) {
     manualReconnectRequired: false,
   };
   sessions.set(sessionKey, entry);
+  recordProcessStart(sessionKey);
   persist();
   return entry;
 }
