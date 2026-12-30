@@ -3,9 +3,11 @@ import path from "node:path";
 
 import { config } from "../config.js";
 
-const require = createRequire(import.meta.url);
 let baileysVersion = "unknown";
-try { baileysVersion = require("@whiskeysockets/baileys/package.json").version || "unknown"; } catch {}
+try {
+  const packagePath = new URL("../../node_modules/@whiskeysockets/baileys/package.json", import.meta.url);
+  baileysVersion = JSON.parse(fs.readFileSync(packagePath, "utf8")).version || "unknown";
+} catch {}
 
 const dir = path.join(config.dataDir, "statistics");
 fs.mkdirSync(dir, { recursive: true });
@@ -36,6 +38,12 @@ function change(key, fn) { const data = read(key); fn(data); write(key, data); r
 export function recordProcessStart(key) {
   return change(key, (d) => {
     if (d.running) d.crashes += 1;
+    if (d.connectedSince) {
+      d.whatsappDisconnects += 1;
+      d.connectedSince = null;
+      d.lastDisconnectedAt = new Date().toISOString();
+      d.downtimeStartedAt = Date.now();
+    }
     d.restarts += 1;
     d.running = true;
   });
