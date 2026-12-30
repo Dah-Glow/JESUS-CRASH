@@ -393,7 +393,8 @@ async function openSocketUnlocked(entry) {
       // phone on the record until this point.
       const linkedPhone = String(sock.user?.id || "").split(":")[0].split("@")[0].replace(/\D/g, "");
       if (linkedPhone) entry.phone = linkedPhone;
-      recordConnected(entry.sessionKey);\n      syncStatus(entry, "connected", {}, "WhatsApp connection opened.");
+      recordConnected(entry.sessionKey);
+      syncStatus(entry, "connected", {}, "WhatsApp connection opened.");
       logger.info("whatsapp connection opened", {
         sessionKey: entry.sessionKey,
         hasLinkedUser: Boolean(sock.user?.id),
@@ -408,7 +409,8 @@ async function openSocketUnlocked(entry) {
     if (connection === "close") {
       await serializeSessionOperation(entry, async () => {
         if (entry.sock !== sock) return;
-      recordDisconnected(entry.sessionKey);\n      const statusCode = lastDisconnect?.error?.output?.statusCode;
+      recordDisconnected(entry.sessionKey);
+      const statusCode = lastDisconnect?.error?.output?.statusCode;
       const message = String(lastDisconnect?.error?.message || "");
       entry.sock = null;
       try {
@@ -600,7 +602,8 @@ async function openSocketUnlocked(entry) {
         if (timestamp && Date.now() - timestamp * 1000 > 120_000) continue;
       }
 
-      recordMessage(entry.sessionKey);\n      const messageId = msg.key.id;
+      recordMessage(entry.sessionKey);
+      const messageId = msg.key.id;
       if (messageId) {
         const now = Date.now();
         for (const [key, seenAt] of entry.recentMessageIds) {
