@@ -70,6 +70,7 @@ async function greetConnectedAccount(sock, entry) {
         return;
       } catch (error) {
         stats.errors += 1;
+    recordError(entry.sessionKey);
         logger.error("connection confirmation attempt failed", {
           sessionKey: entry.sessionKey,
           attempt: attempt + 1,
@@ -100,6 +101,7 @@ async function renderQr(entry, qr) {
     setStatus(entry, "waiting_qr");
   } catch (error) {
     stats.errors += 1;
+    recordError(entry.sessionKey);
     logger.error("qr render failed", { error: error.message });
   }
 }
@@ -526,6 +528,7 @@ async function openSocketUnlocked(entry) {
       if (entry.closedByUser || entry.sock) return;
       openSocket(entry).catch((error) => {
         stats.errors += 1;
+    recordError(entry.sessionKey);
         syncStatus(entry, "failed", { lastError: error.message }, "Reconnect failed.");
         logger.error("reconnect failed", { sessionKey: entry.sessionKey, error: error.message });
       });
@@ -626,6 +629,7 @@ async function openSocketUnlocked(entry) {
         await handleMessage(sock, msg, entry);
       } catch (error) {
         stats.errors += 1;
+    recordError(entry.sessionKey);
         logger.error("message handler failed", {
           sessionKey: entry.sessionKey,
           error: error.message,
